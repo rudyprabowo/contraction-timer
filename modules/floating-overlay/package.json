@@ -1,0 +1,6 @@
+{
+  "name": "floating-overlay",
+  "version": "1.0.0",
+  "description": "Local Expo Android module for the ContractionTimer floating overlay bubble and foreground service.",
+  "main": "../../src/native/floatingOverlay.ts"
+}

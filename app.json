@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "ContractionTimer",
+    "slug": "contraction-timer",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#141312",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#141312"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.contractiontimer.app"
+    },
+    "android": {
+      "package": "com.contractiontimer.app",
+      "backgroundColor": "#141312",
+      "permissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "./plugins/withFloatingOverlay"
+    ]
+  }
+}
