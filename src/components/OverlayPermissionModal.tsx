@@ -15,7 +15,7 @@ export const OverlayPermissionModal: React.FC<OverlayPermissionModalProps> = ({
   mode,
   onClose,
 }) => {
-  const { palette } = useContractions();
+  const { palette, styleSpec } = useContractions();
 
   const handleOpenSettings = async () => {
     await requestOverlayPermission();
@@ -26,30 +26,39 @@ export const OverlayPermissionModal: React.FC<OverlayPermissionModalProps> = ({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+          style={[
+            styles.card,
+            {
+              backgroundColor: palette.surface,
+              borderRadius: Math.max(18, styleSpec.sectionRadius),
+            },
+          ]}
           onPress={() => {}}
         >
           <View style={[styles.iconWrap, { backgroundColor: palette.restSurface }]}>
-            <Ionicons name="layers-outline" size={26} color={palette.restAccent} />
+            <Ionicons name="layers-outline" size={24} color={palette.restAccent} />
           </View>
 
-          <Text style={[styles.title, { color: palette.textPrimary }]}>
-            {mode === 'permission'
-              ? 'Floating Contraction Bubble'
-              : 'Android Floating Bubble'}
+          <Text
+            style={[
+              styles.title,
+              { color: palette.textPrimary, fontFamily: styleSpec.displayFont },
+            ]}
+          >
+            {mode === 'permission' ? 'Floating timer bubble' : 'Android floating bubble'}
           </Text>
 
           {mode === 'permission' ? (
             <>
               <Text style={[styles.body, { color: palette.textSecondary }]}>
-                Allow &ldquo;Display over other apps&rdquo; so a small, draggable timer pill can sit above messages, breathing apps, or calls.
+                Allow &ldquo;Display over other apps&rdquo; so a compact timer pill can float above other apps while you rest or message.
               </Text>
-              <View style={[styles.infoBox, { backgroundColor: palette.elevated, borderColor: palette.border }]}>
+              <View style={[styles.infoBox, { backgroundColor: palette.elevated }]}>
                 <Text style={[styles.infoText, { color: palette.textSecondary }]}>
-                  • Single tap starts or stops timing{'\n'}
-                  • Live elapsed / rest timer in the pill{'\n'}
-                  • Persistent notification for lock-screen access{'\n'}
-                  • Drag to the bottom × anytime to hide
+                  • Tap the pill once to start or stop{'\n'}
+                  • Live elapsed and rest timer{'\n'}
+                  • Persistent notification for lock screen{'\n'}
+                  • Drag directly onto the × circle to close
                 </Text>
               </View>
               <Pressable
@@ -58,30 +67,23 @@ export const OverlayPermissionModal: React.FC<OverlayPermissionModalProps> = ({
                 accessibilityRole="button"
               >
                 <Text style={[styles.primaryBtnText, { color: palette.onAccent }]}>
-                  Open Permission Settings
+                  Open permission settings
                 </Text>
               </Pressable>
             </>
           ) : (
-            <>
-              <Text style={[styles.body, { color: palette.textSecondary }]}>
-                The system-wide floating overlay bubble runs on Android builds compiled with the included native module (not inside Expo Go or Web preview).
-              </Text>
-              <View style={[styles.infoBox, { backgroundColor: palette.elevated, borderColor: palette.border }]}>
-                <Text style={[styles.infoText, { color: palette.textSecondary }]}>
-                  Everything else — timing, background-accurate timestamps, 5-1-1 tracking, editing, and summaries — works right here. Build with `npx expo prebuild --platform android` or EAS Build to enable the floating bubble.
-                </Text>
-              </View>
-            </>
+            <Text style={[styles.body, { color: palette.textSecondary }]}>
+              The system-wide floating bubble runs in compiled Android APK builds with the included native module. All other timing, summary, and export features work here.
+            </Text>
           )}
 
           <Pressable
-            style={[styles.secondaryBtn, { borderColor: palette.border }]}
+            style={[styles.secondaryBtn, { backgroundColor: palette.elevated }]}
             onPress={onClose}
             accessibilityRole="button"
           >
             <Text style={[styles.secondaryBtnText, { color: palette.textPrimary }]}>
-              {mode === 'permission' ? 'Not Now' : 'Got It'}
+              {mode === 'permission' ? 'Not now' : 'Got it'}
             </Text>
           </Pressable>
         </Pressable>
@@ -95,64 +97,59 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.62)',
     justifyContent: 'center',
-    padding: 20,
+    padding: 24,
   },
   card: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 22,
+    padding: 24,
     gap: 14,
     alignItems: 'center',
   },
   iconWrap: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
     textAlign: 'center',
   },
   body: {
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 21,
     textAlign: 'center',
   },
   infoBox: {
     width: '100%',
     borderRadius: 14,
-    borderWidth: 1,
     padding: 14,
   },
   infoText: {
-    fontSize: 14,
-    lineHeight: 22,
+    fontSize: 13,
+    lineHeight: 21,
   },
   primaryBtn: {
     width: '100%',
-    minHeight: 52,
-    borderRadius: 14,
+    minHeight: 50,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
   },
   primaryBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
   },
   secondaryBtn: {
     width: '100%',
-    minHeight: 48,
-    borderRadius: 14,
-    borderWidth: 1,
+    minHeight: 46,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryBtnText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
   },
 });

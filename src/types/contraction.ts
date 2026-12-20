@@ -36,8 +36,11 @@ export interface CareContact {
 
 export type ThemeMode = 'dark' | 'light';
 
+export type VisualStyle = 'sanctuary' | 'journal' | 'precision';
+
 export interface AppSettings {
   themeMode: ThemeMode;
+  visualStyle: VisualStyle;
   patternRule: PatternRule;
   keepAwake: boolean;
   hapticsEnabled: boolean;
@@ -99,6 +102,7 @@ export const DEFAULT_CARE_CONTACT: CareContact = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'dark',
+  visualStyle: 'sanctuary',
   patternRule: PATTERN_PRESETS['5-1-1'],
   keepAwake: true,
   hapticsEnabled: true,

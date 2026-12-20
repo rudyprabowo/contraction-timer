@@ -9,11 +9,13 @@ import { SummaryScreen } from './src/screens/SummaryScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { CallContactModal } from './src/components/CallContactModal';
 import { OverlayPermissionModal } from './src/components/OverlayPermissionModal';
+import { WaveLogo } from './src/components/WaveLogo';
 
 type Tab = 'timer' | 'summary' | 'settings';
 
 const AppShell: React.FC = () => {
-  const { hydrated, palette, settings, overlaySupported, toggleOverlay } = useContractions();
+  const { hydrated, palette, styleSpec, settings, overlaySupported, toggleOverlay } =
+    useContractions();
   const [activeTab, setActiveTab] = useState<Tab>('timer');
   const [callModalVisible, setCallModalVisible] = useState(false);
   const [overlayModalState, setOverlayModalState] = useState<{
@@ -21,7 +23,7 @@ const AppShell: React.FC = () => {
     mode: 'permission' | 'unsupported';
   }>({ visible: false, mode: 'permission' });
 
-  const handleOverlayPill = async () => {
+  const handleOverlayToggle = async () => {
     const result = await toggleOverlay();
     if (result === 'needs_permission') {
       setOverlayModalState({ visible: true, mode: 'permission' });
@@ -34,10 +36,14 @@ const AppShell: React.FC = () => {
     return (
       <SafeAreaView style={[styles.loadingWrap, { backgroundColor: palette.bg }]}>
         <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
-        <ActivityIndicator color={palette.restAccent} size="large" />
+        <WaveLogo size={52} />
+        <ActivityIndicator color={palette.restAccent} size="small" style={{ marginTop: 18 }} />
       </SafeAreaView>
     );
   }
+
+  const bubbleActive = settings.overlayEnabled && overlaySupported;
+  const isFloatingNav = styleSpec.navVariant === 'floating-pill';
 
   return (
     <SafeAreaView
@@ -46,70 +52,75 @@ const AppShell: React.FC = () => {
     >
       <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
 
-      {/* Top header */}
-      <View style={[styles.header, { borderBottomColor: palette.border }]}>
-        <Text style={[styles.brand, { color: palette.textPrimary }]}>ContractionTimer</Text>
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={handleOverlayPill}
-            accessibilityRole="button"
-            accessibilityLabel="Toggle floating overlay bubble"
+      {/* Calm, understated top header */}
+      <View
+        style={[
+          styles.header,
+          styleSpec.navVariant === 'ruled' && {
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: palette.hairline,
+          },
+          styleSpec.navVariant === 'hairline' && {
+            borderBottomWidth: 1,
+            borderBottomColor: palette.hairline,
+          },
+        ]}
+      >
+        <View style={styles.brandRow}>
+          <WaveLogo size={28} />
+          <Text
             style={[
-              styles.headerPill,
+              styles.brand,
               {
-                backgroundColor:
-                  settings.overlayEnabled && overlaySupported
-                    ? palette.restSurface
-                    : palette.elevated,
-                borderColor:
-                  settings.overlayEnabled && overlaySupported
-                    ? palette.restAccent
-                    : palette.border,
+                color: palette.textPrimary,
+                fontFamily: styleSpec.displayFont,
+                fontWeight: styleSpec.titleWeight,
+                letterSpacing: styleSpec.id === 'precision' ? 0.6 : -0.2,
               },
             ]}
           >
+            {styleSpec.id === 'precision' ? 'CONTRACTION TIMER' : 'ContractionTimer'}
+          </Text>
+        </View>
+
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={handleOverlayToggle}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle floating overlay bubble"
+            style={({ pressed }) => [
+              styles.iconAction,
+              bubbleActive && { backgroundColor: palette.restSurface },
+              { opacity: pressed ? 0.65 : 1 },
+            ]}
+          >
             <Ionicons
-              name="layers-outline"
-              size={16}
-              color={
-                settings.overlayEnabled && overlaySupported
-                  ? palette.restAccent
-                  : palette.textSecondary
-              }
+              name={bubbleActive ? 'layers' : 'layers-outline'}
+              size={19}
+              color={bubbleActive ? palette.restAccent : palette.textSecondary}
             />
-            <Text
-              style={[
-                styles.headerPillText,
-                {
-                  color:
-                    settings.overlayEnabled && overlaySupported
-                      ? palette.restAccent
-                      : palette.textSecondary,
-                },
-              ]}
-            >
-              Bubble
-            </Text>
           </Pressable>
 
           <Pressable
             onPress={() => setCallModalVisible(true)}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Call care provider or emergency"
-            style={[
-              styles.callIconBtn,
+            style={({ pressed }) => [
+              styles.iconAction,
               {
                 backgroundColor: palette.activeSurface,
-                borderColor: palette.activeAccent,
+                opacity: pressed ? 0.72 : 1,
               },
             ]}
           >
-            <Ionicons name="call" size={18} color={palette.activeAccent} />
+            <Ionicons name="call-outline" size={18} color={palette.activeAccent} />
           </Pressable>
         </View>
       </View>
 
-      {/* Main screen content */}
+      {/* Main screen canvas */}
       <View style={styles.body}>
         {activeTab === 'timer' ? (
           <TimerScreen onOpenSummary={() => setActiveTab('summary')} />
@@ -122,37 +133,54 @@ const AppShell: React.FC = () => {
         )}
       </View>
 
-      {/* Clean 3-tab bottom bar */}
+      {/* Adaptive navigation bar */}
       <View
         style={[
-          styles.tabBar,
-          { backgroundColor: palette.surface, borderTopColor: palette.border },
+          isFloatingNav ? styles.floatingNavOuter : styles.flatNavOuter,
+          !isFloatingNav && {
+            backgroundColor: palette.bg,
+            borderTopWidth: styleSpec.navVariant === 'hairline' ? 1 : StyleSheet.hairlineWidth,
+            borderTopColor: palette.hairline,
+          },
         ]}
       >
-        <TabButton
-          label="Timer"
-          activeIcon="radio-button-on"
-          inactiveIcon="radio-button-off"
-          active={activeTab === 'timer'}
-          onPress={() => setActiveTab('timer')}
-          palette={palette}
-        />
-        <TabButton
-          label="Summary"
-          activeIcon="stats-chart"
-          inactiveIcon="stats-chart-outline"
-          active={activeTab === 'summary'}
-          onPress={() => setActiveTab('summary')}
-          palette={palette}
-        />
-        <TabButton
-          label="Settings"
-          activeIcon="settings"
-          inactiveIcon="settings-outline"
-          active={activeTab === 'settings'}
-          onPress={() => setActiveTab('settings')}
-          palette={palette}
-        />
+        <View
+          style={[
+            isFloatingNav ? styles.floatingNavPill : styles.flatNavInner,
+            isFloatingNav && {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+            },
+          ]}
+        >
+          <TabButton
+            label="Timer"
+            activeIcon="radio-button-on"
+            inactiveIcon="radio-button-off"
+            active={activeTab === 'timer'}
+            onPress={() => setActiveTab('timer')}
+            palette={palette}
+            styleSpec={styleSpec}
+          />
+          <TabButton
+            label="Summary"
+            activeIcon="stats-chart"
+            inactiveIcon="stats-chart-outline"
+            active={activeTab === 'summary'}
+            onPress={() => setActiveTab('summary')}
+            palette={palette}
+            styleSpec={styleSpec}
+          />
+          <TabButton
+            label="Settings"
+            activeIcon="options"
+            inactiveIcon="options-outline"
+            active={activeTab === 'settings'}
+            onPress={() => setActiveTab('settings')}
+            palette={palette}
+            styleSpec={styleSpec}
+          />
+        </View>
       </View>
 
       <CallContactModal
@@ -176,31 +204,42 @@ const TabButton: React.FC<{
   active: boolean;
   onPress: () => void;
   palette: ReturnType<typeof useContractions>['palette'];
-}> = ({ label, activeIcon, inactiveIcon, active, onPress, palette }) => (
-  <Pressable
-    onPress={onPress}
-    accessibilityRole="tab"
-    accessibilityState={{ selected: active }}
-    style={styles.tabBtn}
-  >
-    <Ionicons
-      name={active ? activeIcon : inactiveIcon}
-      size={22}
-      color={active ? palette.restAccent : palette.textSecondary}
-    />
-    <Text
-      style={[
-        styles.tabLabel,
-        {
-          color: active ? palette.restAccent : palette.textSecondary,
-          fontWeight: active ? '700' : '500',
-        },
+  styleSpec: ReturnType<typeof useContractions>['styleSpec'];
+}> = ({ label, activeIcon, inactiveIcon, active, onPress, palette, styleSpec }) => {
+  const isFloating = styleSpec.navVariant === 'floating-pill';
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [
+        styles.tabBtn,
+        isFloating && active && { backgroundColor: palette.elevated },
+        { opacity: pressed ? 0.72 : 1 },
       ]}
     >
-      {label}
-    </Text>
-  </Pressable>
-);
+      <Ionicons
+        name={active ? activeIcon : inactiveIcon}
+        size={isFloating ? 19 : 20}
+        color={active ? palette.textPrimary : palette.textMuted}
+      />
+      <Text
+        style={[
+          styles.tabLabel,
+          {
+            color: active ? palette.textPrimary : palette.textMuted,
+            fontFamily: styleSpec.displayFont,
+            fontWeight: active ? '600' : '400',
+            textTransform: styleSpec.uppercaseLabels ? 'uppercase' : 'none',
+            letterSpacing: styleSpec.uppercaseLabels ? 0.8 : 0.1,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+};
 
 export default function App() {
   return (
@@ -225,55 +264,60 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   brand: {
-    fontSize: 19,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontSize: 17,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  headerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    minHeight: 38,
-  },
-  headerPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  callIconBtn: {
+  iconAction: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   body: {
     flex: 1,
   },
-  tabBar: {
+  floatingNavOuter: {
+    paddingHorizontal: 26,
+    paddingTop: 4,
+    paddingBottom: 14,
+  },
+  floatingNavPill: {
     flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    minHeight: 62,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 4,
+    gap: 4,
+  },
+  flatNavOuter: {
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 6,
+  },
+  flatNavInner: {
+    flexDirection: 'row',
   },
   tabBtn: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    gap: 3,
+    borderRadius: 999,
+    minHeight: 46,
+    gap: 6,
   },
   tabLabel: {
     fontSize: 12,

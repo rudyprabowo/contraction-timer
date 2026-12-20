@@ -83,6 +83,12 @@ export async function loadPersistedState(): Promise<PersistedState> {
 
   const settings: AppSettings = {
     themeMode: loadedSettings.themeMode === 'light' ? 'light' : 'dark',
+    visualStyle:
+      loadedSettings.visualStyle === 'journal' ||
+      loadedSettings.visualStyle === 'precision' ||
+      loadedSettings.visualStyle === 'sanctuary'
+        ? loadedSettings.visualStyle
+        : DEFAULT_SETTINGS.visualStyle,
     patternRule: loadedSettings.patternRule?.intervalMinutes
       ? loadedSettings.patternRule
       : PATTERN_PRESETS['5-1-1'],

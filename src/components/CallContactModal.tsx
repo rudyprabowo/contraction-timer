@@ -22,7 +22,7 @@ export const CallContactModal: React.FC<CallContactModalProps> = ({
   onClose,
   onOpenSettings,
 }) => {
-  const { palette, settings } = useContractions();
+  const { palette, styleSpec, settings } = useContractions();
   const { providerName, providerPhone, emergencyLabel, emergencyPhone } = settings.careContact;
 
   const dial = async (label: string, phone: string) => {
@@ -50,21 +50,31 @@ export const CallContactModal: React.FC<CallContactModalProps> = ({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+          style={[
+            styles.card,
+            {
+              backgroundColor: palette.surface,
+              borderRadius: Math.max(18, styleSpec.sectionRadius),
+            },
+          ]}
           onPress={() => {}}
         >
           <View style={styles.headerRow}>
-            <View style={[styles.iconBadge, { backgroundColor: palette.activeSurface }]}>
-              <Ionicons name="call" size={20} color={palette.activeAccent} />
-            </View>
-            <Text style={[styles.title, { color: palette.textPrimary }]}>Care Contacts</Text>
+            <Text
+              style={[
+                styles.title,
+                { color: palette.textPrimary, fontFamily: styleSpec.displayFont },
+              ]}
+            >
+              Care contacts
+            </Text>
             <Pressable
               onPress={onClose}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Close care contacts"
             >
-              <Ionicons name="close" size={24} color={palette.textSecondary} />
+              <Ionicons name="close" size={22} color={palette.textSecondary} />
             </Pressable>
           </View>
 
@@ -74,56 +84,47 @@ export const CallContactModal: React.FC<CallContactModalProps> = ({
 
           <Pressable
             style={[
-              styles.contactBtn,
+              styles.contactRow,
               {
-                backgroundColor: providerPhone.trim()
-                  ? palette.restSurface
-                  : palette.elevated,
-                borderColor: providerPhone.trim() ? palette.restAccent : palette.border,
+                backgroundColor: providerPhone.trim() ? palette.restSurface : palette.elevated,
               },
             ]}
             onPress={() => dial(providerName || 'Care Provider', providerPhone)}
             accessibilityRole="button"
           >
-            <View style={styles.contactTextWrap}>
+            <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.contactLabel, { color: palette.textPrimary }]}>
                 {providerName.trim() || 'OB / Midwife / Triage'}
               </Text>
               <Text style={[styles.contactPhone, { color: palette.textSecondary }]}>
-                {providerPhone.trim() ? providerPhone : 'Tap to add phone number in Settings'}
+                {providerPhone.trim() ? providerPhone : 'Add number in Settings'}
               </Text>
             </View>
             <Ionicons
-              name={providerPhone.trim() ? 'call-outline' : 'settings-outline'}
-              size={22}
+              name={providerPhone.trim() ? 'call-outline' : 'options-outline'}
+              size={20}
               color={providerPhone.trim() ? palette.restAccent : palette.textSecondary}
             />
           </Pressable>
 
           <Pressable
-            style={[
-              styles.contactBtn,
-              {
-                backgroundColor: palette.dangerSurface,
-                borderColor: palette.danger,
-              },
-            ]}
+            style={[styles.contactRow, { backgroundColor: palette.dangerSurface }]}
             onPress={() => dial(emergencyLabel || 'Emergency', emergencyPhone)}
             accessibilityRole="button"
           >
-            <View style={styles.contactTextWrap}>
+            <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.contactLabel, { color: palette.textPrimary }]}>
                 {emergencyLabel.trim() || 'Emergency'}
               </Text>
               <Text style={[styles.contactPhone, { color: palette.textSecondary }]}>
-                {emergencyPhone.trim() ? emergencyPhone : 'Tap to set number in Settings'}
+                {emergencyPhone.trim() ? emergencyPhone : 'Set number in Settings'}
               </Text>
             </View>
-            <Ionicons name="warning-outline" size={22} color={palette.danger} />
+            <Ionicons name="alert-circle-outline" size={20} color={palette.danger} />
           </Pressable>
 
-          <Text style={[styles.disclaimer, { color: palette.textSecondary }]}>
-            Trust your instincts. If you have bleeding, reduced movement, severe pain, or feel unsure, reach out to your care team right away.
+          <Text style={[styles.disclaimer, { color: palette.textMuted }]}>
+            Trust your instincts. If you notice bleeding, reduced movement, or severe pain, reach out right away.
           </Text>
         </Pressable>
       </Pressable>
@@ -136,59 +137,44 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.62)',
     justifyContent: 'center',
-    padding: 20,
+    padding: 24,
   },
   card: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 20,
-    gap: 14,
+    padding: 22,
+    gap: 12,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-  },
-  iconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
   },
   title: {
-    flex: 1,
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   subtitle: {
     fontSize: 14,
     lineHeight: 20,
   },
-  contactBtn: {
+  contactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 14,
     minHeight: 62,
   },
-  contactTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
   contactLabel: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   contactPhone: {
-    fontSize: 14,
+    fontSize: 13,
   },
   disclaimer: {
     fontSize: 12,
-    lineHeight: 18,
+    lineHeight: 17,
     textAlign: 'center',
-    marginTop: 2,
+    marginTop: 4,
   },
 });

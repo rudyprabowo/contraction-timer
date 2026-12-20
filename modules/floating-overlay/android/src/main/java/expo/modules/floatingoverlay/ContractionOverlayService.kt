@@ -19,6 +19,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -26,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
+import kotlin.math.hypot
 
 class ContractionOverlayService : Service() {
 
@@ -50,6 +52,10 @@ class ContractionOverlayService : Service() {
     const val PREFS_NAME = "contraction_overlay_prefs"
     const val PREF_PENDING_ACTION = "pendingAction"
     const val PREF_PENDING_TS = "pendingTs"
+
+    private const val DISMISS_SIZE_DP = 56
+    private const val DISMISS_BOTTOM_MARGIN_DP = 48
+    private const val DISMISS_HIT_RADIUS_DP = 54
   }
 
   private var windowManager: WindowManager? = null
@@ -59,6 +65,7 @@ class ContractionOverlayService : Service() {
   private var statusLabel: TextView? = null
   private var timerText: TextView? = null
   private var dismissTarget: TextView? = null
+  private var wasOverDismiss = false
 
   private var isActive = false
   private var startedAtMs = 0L
@@ -180,6 +187,29 @@ class ContractionOverlayService : Service() {
     }
   }
 
+  private fun getDismissTargetCenter(): Pair<Float, Float> {
+    val target = dismissTarget
+    if (target != null && target.width > 0 && target.height > 0) {
+      val loc = IntArray(2)
+      target.getLocationOnScreen(loc)
+      return Pair(
+        loc[0] + target.width / 2f,
+        loc[1] + target.height / 2f
+      )
+    }
+    val dm = resources.displayMetrics
+    return Pair(
+      dm.widthPixels / 2f,
+      dm.heightPixels - dp(DISMISS_BOTTOM_MARGIN_DP).toFloat() - dp(DISMISS_SIZE_DP / 2).toFloat()
+    )
+  }
+
+  private fun isPointOverDismiss(rawX: Float, rawY: Float): Boolean {
+    val (cx, cy) = getDismissTargetCenter()
+    val dist = hypot(rawX - cx, rawY - cy)
+    return dist <= dp(DISMISS_HIT_RADIUS_DP).toFloat()
+  }
+
   private fun ensureOverlayAttached() {
     if (pillView != null || !canDrawOverlay()) return
 
@@ -206,33 +236,34 @@ class ContractionOverlayService : Service() {
     val container = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(dp(12), dp(8), dp(8), dp(8))
-      elevation = dp(6).toFloat()
+      setPadding(dp(14), dp(9), dp(9), dp(9))
+      elevation = dp(8).toFloat()
     }
 
     val dot = View(this).apply {
-      val size = dp(10)
+      val size = dp(9)
       layoutParams = LinearLayout.LayoutParams(size, size).apply {
-        marginEnd = dp(8)
+        marginEnd = dp(9)
       }
     }
 
     val textCol = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(0, 0, dp(10), 0)
+      setPadding(0, 0, dp(12), 0)
     }
 
     val status = TextView(this).apply {
-      textSize = 10f
-      setTextColor(Color.parseColor("#B8B0A6"))
+      textSize = 9.5f
+      setTextColor(Color.parseColor("#A8A095"))
       typeface = Typeface.DEFAULT_BOLD
       isAllCaps = true
+      letterSpacing = 0.08f
     }
 
     val timer = TextView(this).apply {
-      textSize = 16f
-      setTextColor(Color.parseColor("#F5F2EE"))
-      typeface = Typeface.create("monospace", Typeface.BOLD)
+      textSize = 15.5f
+      setTextColor(Color.parseColor("#F4EFE8"))
+      typeface = Typeface.create("monospace", Typeface.NORMAL)
     }
 
     textCol.addView(status)
@@ -240,14 +271,14 @@ class ContractionOverlayService : Service() {
 
     val openBtn = TextView(this).apply {
       text = "↗"
-      textSize = 15f
-      setTextColor(Color.parseColor("#F5F2EE"))
+      textSize = 14f
+      setTextColor(Color.parseColor("#F4EFE8"))
       gravity = Gravity.CENTER
       background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#35FFFFFF"))
+        setColor(Color.parseColor("#24FFFFFF"))
       }
-      val size = dp(30)
+      val size = dp(28)
       layoutParams = LinearLayout.LayoutParams(size, size)
       setOnClickListener { openMainApp() }
     }
@@ -270,6 +301,7 @@ class ContractionOverlayService : Service() {
           initialTouchX = event.rawX
           initialTouchY = event.rawY
           isDragging = false
+          wasOverDismiss = false
           true
         }
         MotionEvent.ACTION_MOVE -> {
@@ -280,27 +312,54 @@ class ContractionOverlayService : Service() {
               isDragging = true
               showDismissTarget()
             }
-            params.x = initialX + dx
-            params.y = initialY + dy
+
+            val overNow = isPointOverDismiss(event.rawX, event.rawY)
+            if (overNow) {
+              val (cx, cy) = getDismissTargetCenter()
+              val pillW = container.width.takeIf { it > 0 } ?: dp(140)
+              val pillH = container.height.takeIf { it > 0 } ?: dp(48)
+              params.x = (cx - pillW / 2f).toInt()
+              params.y = (cy - pillH / 2f).toInt()
+            } else {
+              params.x = initialX + dx
+              params.y = initialY + dy
+            }
+
             try {
               windowManager?.updateViewLayout(container, params)
             } catch (_: Exception) {
             }
-            highlightDismissIfOver(event.rawY)
+
+            if (overNow != wasOverDismiss) {
+              wasOverDismiss = overNow
+              updateDismissTargetAppearance(overNow)
+              if (overNow) {
+                container.performHapticFeedback(
+                  HapticFeedbackConstants.CLOCK_TICK,
+                  HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                )
+              }
+            }
           }
           true
         }
         MotionEvent.ACTION_UP -> {
           if (isDragging) {
-            val screenHeight = resources.displayMetrics.heightPixels
+            val shouldDismiss = isPointOverDismiss(event.rawX, event.rawY) || wasOverDismiss
+            wasOverDismiss = false
             removeDismissTarget()
-            if (event.rawY > screenHeight - dp(120)) {
+            if (shouldDismiss) {
               sendBroadcast(Intent(BROADCAST_DISMISSED).setPackage(packageName))
               stopSelf()
             }
           } else {
             handleUserToggle()
           }
+          true
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          wasOverDismiss = false
+          removeDismissTarget()
           true
         }
         else -> false
@@ -334,24 +393,24 @@ class ContractionOverlayService : Service() {
     val target = TextView(this).apply {
       text = "×"
       textSize = 24f
-      setTextColor(Color.WHITE)
+      setTextColor(Color.parseColor("#F4EFE8"))
       gravity = Gravity.CENTER
       background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#CC292623"))
-        setStroke(dp(2), Color.parseColor("#D96B6B"))
+        setColor(Color.parseColor("#D9221F1D"))
+        setStroke(dp(2), Color.parseColor("#D96E6E"))
       }
     }
     val params = WindowManager.LayoutParams(
-      dp(56),
-      dp(56),
+      dp(DISMISS_SIZE_DP),
+      dp(DISMISS_SIZE_DP),
       layoutType,
       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
       PixelFormat.TRANSLUCENT
     ).apply {
       gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-      y = dp(40)
+      y = dp(DISMISS_BOTTOM_MARGIN_DP)
     }
     try {
       windowManager?.addView(target, params)
@@ -360,16 +419,19 @@ class ContractionOverlayService : Service() {
     }
   }
 
-  private fun highlightDismissIfOver(rawY: Float) {
-    val screenHeight = resources.displayMetrics.heightPixels
-    val over = rawY > screenHeight - dp(120)
-    (dismissTarget?.background as? GradientDrawable)?.setColor(
-      if (over) Color.parseColor("#E6D96B6B") else Color.parseColor("#CC292623")
-    )
+  private fun updateDismissTargetAppearance(over: Boolean) {
+    val target = dismissTarget ?: return
+    val scale = if (over) 1.22f else 1.0f
+    target.animate().scaleX(scale).scaleY(scale).setDuration(120L).start()
+    (target.background as? GradientDrawable)?.apply {
+      setColor(Color.parseColor(if (over) "#E6D96E6E" else "#D9221F1D"))
+      setStroke(dp(2), Color.parseColor(if (over) "#FFF4EFE8" else "#D96E6E"))
+    }
   }
 
   private fun removeDismissTarget() {
     dismissTarget?.let {
+      it.animate().cancel()
       try {
         windowManager?.removeView(it)
       } catch (_: Exception) {
@@ -388,14 +450,14 @@ class ContractionOverlayService : Service() {
   private fun updatePillUI() {
     val container = pillView ?: return
     val now = System.currentTimeMillis()
-    val bgColor = if (isActive) "#F23A231E" else "#F21C2A26"
-    val borderColor = if (isActive) "#E07A5F" else "#7FA99B"
+    val bgColor = if (isActive) "#F02E1E19" else "#F01A1816"
+    val borderColor = if (isActive) "#E07E62" else "#82AD9F"
 
     container.background = GradientDrawable().apply {
       shape = GradientDrawable.RECTANGLE
       cornerRadius = dp(999).toFloat()
       setColor(Color.parseColor(bgColor))
-      setStroke(dp(2), Color.parseColor(borderColor))
+      setStroke(dp(1), Color.parseColor(borderColor))
     }
 
     dotView?.background = GradientDrawable().apply {
@@ -404,10 +466,10 @@ class ContractionOverlayService : Service() {
     }
 
     if (isActive) {
-      statusLabel?.text = "Timing · Tap Stop"
+      statusLabel?.text = "Timing · Stop"
       timerText?.text = if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"
     } else {
-      statusLabel?.text = "Rest · Tap Start"
+      statusLabel?.text = "Rest · Start"
       timerText?.text = if (lastEndedAtMs > 0L) formatElapsed(now - lastEndedAtMs) else "Ready"
     }
   }
@@ -460,10 +522,9 @@ class ContractionOverlayService : Service() {
     val title = if (isActive) {
       "Contraction active · ${if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"}"
     } else {
-      val restText = if (lastEndedAtMs > 0L) "Resting · ${formatElapsed(now - lastEndedAtMs)}" else "Ready to time"
-      restText
+      if (lastEndedAtMs > 0L) "Resting · ${formatElapsed(now - lastEndedAtMs)}" else "Ready to time"
     }
-    val body = if (isActive) "Tap Stop when the contraction ends." else "Tap Start when the next contraction begins."
+    val body = if (isActive) "Tap Stop when the wave eases." else "Tap Start when the next contraction begins."
     val actionTitle = if (isActive) "Stop" else "Start"
 
     return NotificationCompat.Builder(this, CHANNEL_ID)

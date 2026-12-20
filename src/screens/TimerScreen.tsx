@@ -4,7 +4,6 @@ import {
   Easing,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -47,6 +46,7 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
     currentSession,
     settings,
     palette,
+    styleSpec,
     undoAvailable,
     undoLabel,
     lastSavedContraction,
@@ -64,33 +64,33 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
   const [editingContraction, setEditingContraction] = useState<Contraction | null>(null);
 
   const isActive = activeContractionStart !== null;
-  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const breathAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!isActive) {
-      pulseAnim.stopAnimation();
-      pulseAnim.setValue(0);
+      breathAnim.stopAnimation();
+      breathAnim.setValue(0);
       return;
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, {
+        Animated.timing(breathAnim, {
           toValue: 1,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
+          duration: 2400,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
-        Animated.timing(pulseAnim, {
+        Animated.timing(breathAnim, {
           toValue: 0,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
+          duration: 2400,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ])
     );
     loop.start();
     return () => loop.stop();
-  }, [isActive, pulseAnim]);
+  }, [isActive, breathAnim]);
 
   const sortedDesc = useMemo(
     () => sortContractionsDesc(currentSession.contractions),
@@ -98,6 +98,7 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
   );
 
   const latestContraction = sortedDesc[0] ?? null;
+  const prevContraction = sortedDesc[1] ?? null;
 
   const elapsedSec = useMemo(() => {
     if (isActive && activeContractionStart !== null) {
@@ -109,7 +110,7 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
     return 0;
   }, [activeContractionStart, isActive, latestContraction, now]);
 
-  const sinceLastStartSec = useMemo(() => {
+  const sincePrevStartSec = useMemo(() => {
     if (!latestContraction) {
       return null;
     }
@@ -120,18 +121,6 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
     () => evaluatePattern(currentSession.contractions, settings.patternRule, now),
     [currentSession.contractions, now, settings.patternRule]
   );
-
-  const recentThree = useMemo(() => {
-    return sortedDesc.slice(0, 3).map((c, idx) => {
-      const prev = sortedDesc[idx + 1];
-      const interval = prev ? getIntervalSec(c, prev) : null;
-      return {
-        contraction: c,
-        durationSec: getContractionDurationSec(c.startedAt, c.endedAt),
-        intervalSec: interval,
-      };
-    });
-  }, [sortedDesc]);
 
   const handleTogglePress = () => {
     if (isActive) {
@@ -154,96 +143,155 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
     }
   };
 
-  const pulseScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.09],
-  });
-  const pulseOpacity = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.32, 0.08],
-  });
-
   const accent = isActive ? palette.activeAccent : palette.restAccent;
   const accentSurface = isActive ? palette.activeSurface : palette.restSurface;
 
-  const patternBadgeColor =
+  const outerScale = breathAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.14],
+  });
+  const outerOpacity = breathAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.22, 0.05],
+  });
+  const midScale = breathAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.07],
+  });
+  const midOpacity = breathAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.26, 0.12],
+  });
+
+  // Whisper-quiet top status line
+  const statusLine = isActive
+    ? sincePrevStartSec !== null
+      ? `Contraction active · ${formatIntervalShort(sincePrevStartSec)} since last`
+      : 'Contraction active · breathe slowly'
+    : latestContraction
+    ? `Resting · ${formatTimer(elapsedSec)}`
+    : 'Ready when a wave begins';
+
+  const patternCueColor =
     pattern.status === 'reached'
       ? palette.warning
       : pattern.status === 'approaching'
       ? palette.activeAccent
-      : palette.restAccent;
+      : palette.textMuted;
 
-  const patternBadgeText =
+  const patternCue =
     pattern.status === 'reached'
-      ? `${settings.patternRule.label} Met`
+      ? `${settings.patternRule.label} pattern met`
       : pattern.status === 'approaching'
-      ? `Near ${settings.patternRule.label}`
+      ? `Approaching ${settings.patternRule.label}`
       : pattern.count > 0
-      ? `${pattern.count} in 1h`
-      : settings.patternRule.label;
+      ? `${pattern.count} in the last hour`
+      : `Tracking ${settings.patternRule.label}`;
+
+  const latestDuration = latestContraction
+    ? getContractionDurationSec(latestContraction.startedAt, latestContraction.endedAt)
+    : null;
+  const latestInterval =
+    latestContraction && prevContraction
+      ? getIntervalSec(latestContraction, prevContraction)
+      : null;
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.container}>
       {isActive && settings.keepAwake ? <KeepAwakeGuard /> : null}
 
-      {/* Compact top status strip */}
-      <View
-        style={[
-          styles.statusStrip,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.statusLeft}>
-          <Text style={[styles.statusKicker, { color: palette.textSecondary }]}>
-            {isActive
-              ? 'CONTRACTION IN PROGRESS'
-              : latestContraction
-              ? 'RESTING SINCE LAST'
-              : 'READY WHEN YOU ARE'}
-          </Text>
-          <Text style={[styles.statusValue, { color: palette.textPrimary }]}>
-            {isActive
-              ? sinceLastStartSec !== null
-                ? `${formatIntervalShort(sinceLastStartSec)} since prev start`
-                : 'Breathe slowly and steadily'
-              : latestContraction
-              ? `${formatTimer(elapsedSec)} rest`
-              : 'Tap below when a contraction begins'}
+      {/* Whisper-quiet top status zone */}
+      <View style={styles.topZone}>
+        <View style={styles.statusInline}>
+          <View
+            style={[
+              styles.statusDot,
+              {
+                backgroundColor: isActive ? palette.activeAccent : palette.restAccent,
+                opacity: isActive ? 1 : 0.7,
+              },
+            ]}
+          />
+          <Text
+            style={[
+              styles.statusText,
+              {
+                color: palette.textSecondary,
+                fontFamily: styleSpec.displayFont,
+                textTransform: styleSpec.uppercaseLabels ? 'uppercase' : 'none',
+                letterSpacing: styleSpec.uppercaseLabels ? 1.1 : 0.2,
+                fontSize: styleSpec.uppercaseLabels ? 12 : 14,
+              },
+            ]}
+          >
+            {statusLine}
           </Text>
         </View>
+
         <Pressable
-          style={[
-            styles.patternBadge,
-            { backgroundColor: palette.elevated, borderColor: patternBadgeColor },
-          ]}
           onPress={onOpenSummary}
+          hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Open summary and pattern tracking"
         >
-          <View style={[styles.badgeDot, { backgroundColor: patternBadgeColor }]} />
-          <Text style={[styles.patternBadgeText, { color: palette.textPrimary }]}>
-            {patternBadgeText}
+          <Text
+            style={[
+              styles.patternCue,
+              {
+                color: patternCueColor,
+                fontFamily: styleSpec.displayFont,
+                letterSpacing: styleSpec.uppercaseLabels ? 0.6 : 0.1,
+              },
+            ]}
+          >
+            {patternCue} ›
           </Text>
         </Pressable>
       </View>
 
-      {/* Hero accessible contraction toggle */}
-      <View style={styles.heroWrap}>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.pulseRing,
-            {
-              backgroundColor: accent,
-              opacity: isActive ? pulseOpacity : 0,
-              transform: [{ scale: isActive ? pulseScale : 1 }],
-            },
-          ]}
-        />
+      {/* Pure Focus Centerpiece */}
+      <View style={styles.centerZone}>
+        {styleSpec.heroShape === 'orb' ? (
+          <>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.haloOuter,
+                {
+                  backgroundColor: accent,
+                  opacity: isActive ? outerOpacity : 0.08,
+                  transform: [{ scale: isActive ? outerScale : 1 }],
+                },
+              ]}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.haloMid,
+                {
+                  backgroundColor: accent,
+                  opacity: isActive ? midOpacity : 0.12,
+                  transform: [{ scale: isActive ? midScale : 1 }],
+                },
+              ]}
+            />
+          </>
+        ) : null}
+
+        {styleSpec.heroShape === 'ring' ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.journalOuterRing,
+              {
+                borderColor: accent,
+                opacity: isActive ? 0.5 : 0.22,
+                transform: [{ scale: isActive ? midScale : 1 }],
+              },
+            ]}
+          />
+        ) : null}
+
         <Pressable
           onPress={handleTogglePress}
           accessibilityRole="button"
@@ -255,156 +303,160 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
           }
           style={({ pressed }) => [
             styles.heroButton,
+            styleSpec.heroShape === 'pad' ? styles.heroPad : styles.heroCircle,
             {
-              backgroundColor: accentSurface,
-              borderColor: accent,
-              transform: [{ scale: pressed ? 0.97 : 1 }],
+              backgroundColor:
+                styleSpec.heroShape === 'ring' ? palette.bg : accentSurface,
+              borderColor:
+                styleSpec.heroShape === 'orb'
+                  ? 'transparent'
+                  : accent,
+              borderRadius: styleSpec.heroBorderRadius,
+              borderWidth: styleSpec.heroBorderWidth,
+              transform: [{ scale: pressed ? 0.965 : 1 }],
             },
           ]}
         >
-          <Text style={[styles.heroStateLabel, { color: accent }]}>
-            {isActive ? 'TAP TO STOP' : 'START'}
+          {styleSpec.heroShape === 'pad' ? (
+            <View
+              style={[
+                styles.ledDot,
+                {
+                  backgroundColor: isActive ? palette.activeAccent : palette.textMuted,
+                },
+              ]}
+            />
+          ) : null}
+
+          <Text
+            style={[
+              styles.heroActionLabel,
+              {
+                color: accent,
+                fontFamily: styleSpec.displayFont,
+                letterSpacing: styleSpec.heroShape === 'pad' ? 2.4 : 2.0,
+              },
+            ]}
+          >
+            {isActive ? 'STOP' : 'START'}
           </Text>
-          <Text style={[styles.heroTimer, { color: palette.textPrimary }]}>
+
+          <Text
+            style={[
+              styles.heroTimer,
+              {
+                color: palette.textPrimary,
+                fontFamily: styleSpec.timerFont,
+                fontWeight: styleSpec.timerWeight,
+                letterSpacing: styleSpec.timerLetterSpacing,
+                fontSize: styleSpec.heroShape === 'pad' ? 54 : 64,
+              },
+            ]}
+          >
             {isActive || latestContraction ? formatTimer(elapsedSec) : '00:00'}
           </Text>
-          <Text style={[styles.heroSubLabel, { color: palette.textSecondary }]}>
+
+          <Text
+            style={[
+              styles.heroHint,
+              {
+                color: palette.textSecondary,
+                fontFamily: styleSpec.displayFont,
+              },
+            ]}
+          >
             {isActive
-              ? 'Contraction active'
+              ? 'Tap when the wave eases'
               : latestContraction
-              ? 'Rest timer · Tap to start next'
+              ? 'Rest · Tap when next begins'
               : 'Tap when contraction starts'}
           </Text>
         </Pressable>
       </View>
 
-      {/* Undo banner */}
-      {undoAvailable && undoLabel ? (
-        <View
-          style={[
-            styles.undoBanner,
-            { backgroundColor: palette.elevated, borderColor: palette.border },
-          ]}
-        >
-          <Text style={[styles.undoText, { color: palette.textPrimary }]}>{undoLabel}</Text>
+      {/* Quiet bottom zone: undo / optional intensity / single last line */}
+      <View style={styles.bottomZone}>
+        {undoAvailable && undoLabel ? (
+          <View style={styles.undoInline}>
+            <Text style={[styles.undoText, { color: palette.textSecondary }]}>
+              {undoLabel}
+            </Text>
+            <Pressable
+              onPress={undoLastAction}
+              hitSlop={12}
+              style={styles.undoLink}
+              accessibilityRole="button"
+            >
+              <Ionicons name="arrow-undo-outline" size={14} color={palette.restAccent} />
+              <Text style={[styles.undoLinkText, { color: palette.restAccent }]}>Undo</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {!isActive && lastSavedContraction ? (
+          <View style={styles.intensityWrap}>
+            <Text style={[styles.intensityCaption, { color: palette.textMuted }]}>
+              Last wave · {formatDurationShort(
+                getContractionDurationSec(lastSavedContraction.startedAt, lastSavedContraction.endedAt)
+              )}
+            </Text>
+            <View style={styles.intensityRow}>
+              {INTENSITY_OPTIONS.map((opt) => {
+                const selected = lastSavedContraction.intensity === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => setLastContractionIntensity(opt.value)}
+                    style={({ pressed }) => [
+                      styles.intensityOption,
+                      {
+                        backgroundColor: selected ? palette.activeSurface : 'transparent',
+                        borderColor: selected ? palette.activeAccent : palette.hairline,
+                        opacity: pressed ? 0.65 : 1,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.intensityText,
+                        {
+                          color: selected ? palette.activeAccent : palette.textSecondary,
+                          fontFamily: styleSpec.displayFont,
+                          fontWeight: selected ? '600' : '400',
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : latestContraction && latestDuration !== null ? (
           <Pressable
-            onPress={undoLastAction}
-            hitSlop={10}
-            style={[styles.undoBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+            style={[styles.lastLine, { borderTopColor: palette.hairline }]}
+            onPress={() => setEditingContraction(latestContraction)}
             accessibilityRole="button"
           >
-            <Ionicons name="arrow-undo" size={16} color={palette.restAccent} />
-            <Text style={[styles.undoBtnText, { color: palette.restAccent }]}>Undo</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {/* Optional post-contraction intensity quick chips */}
-      {!isActive && lastSavedContraction ? (
-        <View
-          style={[
-            styles.intensityCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <Text style={[styles.intensityLabel, { color: palette.textSecondary }]}>
-            Last wave ({formatDurationShort(
-              getContractionDurationSec(lastSavedContraction.startedAt, lastSavedContraction.endedAt)
-            )}) · Optional intensity
-          </Text>
-          <View style={styles.intensityRow}>
-            {INTENSITY_OPTIONS.map((opt) => {
-              const active = lastSavedContraction.intensity === opt.value;
-              return (
-                <Pressable
-                  key={opt.value}
-                  style={[
-                    styles.intensityChip,
-                    {
-                      backgroundColor: active ? palette.activeSurface : palette.elevated,
-                      borderColor: active ? palette.activeAccent : palette.border,
-                    },
-                  ]}
-                  onPress={() => setLastContractionIntensity(opt.value)}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.intensityChipText,
-                      { color: active ? palette.activeAccent : palette.textPrimary },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
-
-      {/* Recent contractions preview */}
-      <View
-        style={[
-          styles.recentCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.recentHeader}>
-          <Text style={[styles.recentTitle, { color: palette.textPrimary }]}>Recent</Text>
-          <Pressable onPress={onOpenSummary} hitSlop={8} accessibilityRole="button">
-            <Text style={[styles.seeAllText, { color: palette.restAccent }]}>
-              Summary & Log ›
-            </Text>
-          </Pressable>
-        </View>
-
-        {recentThree.length === 0 ? (
-          <Text style={[styles.emptyText, { color: palette.textSecondary }]}>
-            Your recent contractions will appear here with start time, duration, and interval.
-          </Text>
-        ) : (
-          recentThree.map(({ contraction, durationSec, intervalSec }) => (
-            <Pressable
-              key={contraction.id}
-              style={[styles.recentRow, { borderTopColor: palette.border }]}
-              onPress={() => setEditingContraction(contraction)}
-              accessibilityRole="button"
-              accessibilityLabel={`Contraction at ${formatClockTime(contraction.startedAt)}, duration ${formatDurationShort(durationSec)}`}
+            <Text
+              style={[
+                styles.lastLineText,
+                { color: palette.textSecondary, fontFamily: styleSpec.displayFont },
+              ]}
             >
-              <View style={styles.recentColStart}>
-                <Text style={[styles.recentMain, { color: palette.textPrimary }]}>
-                  {formatClockTime(contraction.startedAt)}
-                </Text>
-                {contraction.intensity ? (
-                  <Text style={[styles.recentSub, { color: palette.activeAccent }]}>
-                    {contraction.intensity}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={styles.recentCol}>
-                <Text style={[styles.recentCaption, { color: palette.textSecondary }]}>
-                  Length
-                </Text>
-                <Text style={[styles.recentMetric, { color: palette.textPrimary }]}>
-                  {formatDurationShort(durationSec)}
-                </Text>
-              </View>
-              <View style={styles.recentCol}>
-                <Text style={[styles.recentCaption, { color: palette.textSecondary }]}>
-                  Interval
-                </Text>
-                <Text style={[styles.recentMetric, { color: palette.restAccent }]}>
-                  {formatIntervalShort(intervalSec)}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={palette.textSecondary} />
-            </Pressable>
-          ))
+              Last {formatClockTime(latestContraction.startedAt)} · {formatDurationShort(latestDuration)}
+              {latestInterval !== null ? ` · ${formatIntervalShort(latestInterval)} apart` : ''}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={palette.textMuted} />
+          </Pressable>
+        ) : (
+          <View style={styles.bottomSpacer} />
         )}
       </View>
 
-      {/* Short tap accidental-press guard modal */}
+      {/* Clean accidental-tap confirmation modal (<5s) */}
       <Modal
         visible={shortTapCandidate !== null}
         transparent
@@ -415,27 +467,35 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
           <View
             style={[
               styles.modalCard,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                backgroundColor: palette.surface,
+                borderRadius: Math.max(16, styleSpec.sectionRadius),
+              },
             ]}
           >
-            <Text style={[styles.modalTitle, { color: palette.textPrimary }]}>
+            <Text
+              style={[
+                styles.modalTitle,
+                { color: palette.textPrimary, fontFamily: styleSpec.displayFont },
+              ]}
+            >
               Short tap ({shortTapCandidate?.durationSec ?? 0}s)
             </Text>
             <Text style={[styles.modalBody, { color: palette.textSecondary }]}>
-              That was shorter than 5 seconds. Would you like to discard it as an accidental tap or keep it?
+              That lasted less than 5 seconds. Discard it as an accidental tap or keep it?
             </Text>
             <View style={styles.modalActions}>
               <Pressable
-                style={[styles.modalBtn, { borderColor: palette.border, backgroundColor: palette.elevated }]}
+                style={[styles.modalBtn, { backgroundColor: palette.elevated }]}
                 onPress={() => setShortTapCandidate(null)}
               >
                 <Text style={[styles.modalBtnText, { color: palette.textPrimary }]}>Keep</Text>
               </Pressable>
               <Pressable
-                style={[styles.modalBtn, { backgroundColor: palette.danger, borderColor: palette.danger }]}
+                style={[styles.modalBtn, { backgroundColor: palette.dangerSurface }]}
                 onPress={handleDiscardShortTap}
               >
-                <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>Discard</Text>
+                <Text style={[styles.modalBtnText, { color: palette.danger }]}>Discard</Text>
               </Pressable>
             </View>
           </View>
@@ -446,227 +506,174 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
         contraction={editingContraction}
         onClose={() => setEditingContraction(null)}
       />
-    </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingHorizontal: 24,
+    justifyContent: 'space-between',
   },
-  content: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 28,
-    gap: 18,
+  topZone: {
+    alignItems: 'center',
+    paddingTop: 22,
+    gap: 8,
   },
-  statusStrip: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+  statusInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
-  statusLeft: {
-    flex: 1,
-    gap: 2,
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  statusKicker: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-  },
-  statusValue: {
-    fontSize: 15,
-    fontWeight: '600',
+  statusText: {
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
-  patternBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 6,
+  patternCue: {
+    fontSize: 13,
+    fontWeight: '500',
   },
-  badgeDot: {
+  centerZone: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  haloOuter: {
+    position: 'absolute',
+    width: 312,
+    height: 312,
+    borderRadius: 156,
+  },
+  haloMid: {
+    position: 'absolute',
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+  },
+  journalOuterRing: {
+    position: 'absolute',
+    width: 274,
+    height: 274,
+    borderRadius: 137,
+    borderWidth: 1,
+  },
+  heroButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 24,
+  },
+  heroCircle: {
+    width: 248,
+    height: 248,
+  },
+  heroPad: {
+    width: 264,
+    height: 228,
+  },
+  ledDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
+    marginBottom: 4,
   },
-  patternBadgeText: {
+  heroActionLabel: {
     fontSize: 12,
     fontWeight: '700',
   },
-  heroWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 12,
-    minHeight: 286,
-  },
-  pulseRing: {
-    position: 'absolute',
-    width: 266,
-    height: 266,
-    borderRadius: 133,
-  },
-  heroButton: {
-    width: 252,
-    height: 252,
-    borderRadius: 126,
-    borderWidth: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    gap: 6,
-  },
-  heroStateLabel: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 1.6,
-  },
   heroTimer: {
-    fontSize: 54,
-    fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    letterSpacing: -1,
+    includeFontPadding: false,
   },
-  heroSubLabel: {
+  heroHint: {
     fontSize: 13,
     textAlign: 'center',
-    lineHeight: 18,
+    marginTop: 2,
   },
-  undoBanner: {
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+  bottomZone: {
+    paddingBottom: 24,
+    minHeight: 112,
+    justifyContent: 'flex-end',
+    gap: 14,
+  },
+  undoInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: 14,
   },
   undoText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
   },
-  undoBtn: {
+  undoLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
   },
-  undoBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  intensityCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
-  intensityLabel: {
+  undoLinkText: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  intensityWrap: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  intensityCaption: {
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   intensityRow: {
     flexDirection: 'row',
     gap: 10,
+    width: '100%',
   },
-  intensityChip: {
+  intensityOption: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
+    minHeight: 44,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  intensityChipText: {
-    fontSize: 15,
-    fontWeight: '600',
+  intensityText: {
+    fontSize: 14,
   },
-  recentCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingTop: 14,
-    paddingBottom: 6,
-  },
-  recentHeader: {
+  lastLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  recentTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  seeAllText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  emptyText: {
-    fontSize: 14,
-    lineHeight: 20,
-    paddingBottom: 10,
-  },
-  recentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 12,
-    gap: 10,
+    paddingTop: 16,
   },
-  recentColStart: {
-    flex: 1.2,
-  },
-  recentCol: {
-    flex: 1,
-  },
-  recentMain: {
-    fontSize: 15,
-    fontWeight: '700',
+  lastLineText: {
+    fontSize: 14,
     fontVariant: ['tabular-nums'],
   },
-  recentSub: {
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'capitalize',
-    marginTop: 2,
-  },
-  recentCaption: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  recentMetric: {
-    fontSize: 15,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    marginTop: 2,
+  bottomSpacer: {
+    height: 36,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.62)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
-    padding: 24,
+    padding: 28,
   },
   modalCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 20,
+    padding: 24,
     gap: 12,
   },
   modalTitle: {
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   modalBody: {
     fontSize: 15,
@@ -674,19 +681,18 @@ const styles = StyleSheet.create({
   },
   modalActions: {
     flexDirection: 'row',
-    gap: 12,
-    marginTop: 6,
+    gap: 10,
+    marginTop: 8,
   },
   modalBtn: {
     flex: 1,
     minHeight: 48,
     borderRadius: 12,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalBtnText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });

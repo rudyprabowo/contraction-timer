@@ -39,6 +39,7 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
     archivedSessions,
     settings,
     palette,
+    styleSpec,
     setWaterBrokeAt,
     startNewSession,
     deleteArchivedSession,
@@ -74,8 +75,8 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
   const handleCopy = async () => {
     const message = buildTextSummary(currentSession, 'full', rule, Date.now());
     await Clipboard.setStringAsync(message);
-    setCopyFeedback('Copied to clipboard');
-    setTimeout(() => setCopyFeedback(null), 2200);
+    setCopyFeedback('Copied');
+    setTimeout(() => setCopyFeedback(null), 2000);
   };
 
   const handleWaterBrokeToggle = () => {
@@ -96,12 +97,12 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
 
   const handleNewSession = () => {
     if (currentSession.contractions.length === 0 && !currentSession.waterBrokeAt) {
-      Alert.alert('Current session is empty', 'Start timing contractions before archiving.');
+      Alert.alert('Session is empty', 'Time a contraction before starting a fresh session.');
       return;
     }
     Alert.alert(
       'Start a new session?',
-      'This will archive the current session into Past Sessions so you can start fresh.',
+      'This archives the current log into Past Sessions so you can begin fresh.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Archive & Start Fresh', onPress: () => startNewSession() },
@@ -125,12 +126,14 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
       ? palette.activeAccent
       : palette.restAccent;
 
-  const patternSurface =
-    pattern.status === 'reached'
-      ? palette.warningSurface
-      : pattern.status === 'approaching'
-      ? palette.activeSurface
-      : palette.elevated;
+  const sectionLabelStyle = [
+    styles.sectionLabel,
+    {
+      color: palette.textMuted,
+      textTransform: (styleSpec.uppercaseLabels ? 'uppercase' : 'none') as 'uppercase' | 'none',
+      letterSpacing: styleSpec.uppercaseLabels ? 1.1 : 0.3,
+    },
+  ];
 
   return (
     <ScrollView
@@ -138,262 +141,288 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Rolling 1-hour stats */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
+      {/* Open editorial rolling-hour metrics */}
+      <View style={styles.section}>
+        <Text style={sectionLabelStyle}>
           Last {formatWindowMinutes(rule.windowMinutes)}
         </Text>
-        <View style={styles.statsGrid}>
-          <View style={[styles.statBox, { backgroundColor: palette.elevated }]}>
-            <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Count</Text>
-            <Text style={[styles.statValue, { color: palette.textPrimary }]}>{stats.count}</Text>
+        <View style={styles.metricsRow}>
+          <View style={styles.metricBlock}>
+            <Text
+              style={[
+                styles.metricValue,
+                {
+                  color: palette.textPrimary,
+                  fontFamily: styleSpec.timerFont,
+                  fontWeight: styleSpec.timerWeight,
+                },
+              ]}
+            >
+              {stats.count}
+            </Text>
+            <Text style={[styles.metricCaption, { color: palette.textSecondary }]}>
+              Count
+            </Text>
           </View>
-          <View style={[styles.statBox, { backgroundColor: palette.elevated }]}>
-            <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Avg Length</Text>
-            <Text style={[styles.statValue, { color: palette.activeAccent }]}>
+          <View style={[styles.metricDivider, { backgroundColor: palette.hairline }]} />
+          <View style={styles.metricBlock}>
+            <Text
+              style={[
+                styles.metricValue,
+                {
+                  color: palette.activeAccent,
+                  fontFamily: styleSpec.timerFont,
+                  fontWeight: styleSpec.timerWeight,
+                },
+              ]}
+            >
               {stats.avgDurationSec !== null ? formatDurationShort(stats.avgDurationSec) : '—'}
             </Text>
+            <Text style={[styles.metricCaption, { color: palette.textSecondary }]}>
+              Avg length
+            </Text>
           </View>
-          <View style={[styles.statBox, { backgroundColor: palette.elevated }]}>
-            <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Avg Interval</Text>
-            <Text style={[styles.statValue, { color: palette.restAccent }]}>
+          <View style={[styles.metricDivider, { backgroundColor: palette.hairline }]} />
+          <View style={styles.metricBlock}>
+            <Text
+              style={[
+                styles.metricValue,
+                {
+                  color: palette.restAccent,
+                  fontFamily: styleSpec.timerFont,
+                  fontWeight: styleSpec.timerWeight,
+                },
+              ]}
+            >
               {formatIntervalShort(stats.avgIntervalSec)}
             </Text>
-          </View>
-        </View>
-
-        {/* Pattern tracking box */}
-        <View
-          style={[
-            styles.patternCard,
-            { backgroundColor: patternSurface, borderColor: patternAccent },
-          ]}
-        >
-          <View style={styles.patternHeader}>
-            <Ionicons
-              name={pattern.status === 'reached' ? 'alert-circle' : 'analytics-outline'}
-              size={20}
-              color={patternAccent}
-            />
-            <Text style={[styles.patternTitle, { color: palette.textPrimary }]}>
-              Pattern Guide · {rule.label}
+            <Text style={[styles.metricCaption, { color: palette.textSecondary }]}>
+              Avg interval
             </Text>
-          </View>
-          <Text style={[styles.patternSummary, { color: palette.textPrimary }]}>
-            {pattern.summaryText}
-          </Text>
-          <View style={styles.checkRow}>
-            <CheckPill
-              met={pattern.intervalMet}
-              label={`≤${rule.intervalMinutes}m apart`}
-              palette={palette}
-            />
-            <CheckPill
-              met={pattern.durationMet}
-              label={`≥${formatDurationShort(rule.durationSeconds)}`}
-              palette={palette}
-            />
-            <CheckPill
-              met={pattern.spanMet}
-              label={`${pattern.spanMinutes}m / ${rule.windowMinutes}m`}
-              palette={palette}
-            />
           </View>
         </View>
       </View>
 
-      {/* Water broke quick toggle */}
-      <Pressable
-        style={[
-          styles.waterRow,
-          {
-            backgroundColor: currentSession.waterBrokeAt ? palette.restSurface : palette.surface,
-            borderColor: currentSession.waterBrokeAt ? palette.restAccent : palette.border,
-          },
-        ]}
-        onPress={handleWaterBrokeToggle}
-        accessibilityRole="button"
-      >
-        <Ionicons
-          name={currentSession.waterBrokeAt ? 'water' : 'water-outline'}
-          size={22}
-          color={palette.restAccent}
-        />
-        <View style={styles.waterTextWrap}>
-          <Text style={[styles.waterTitle, { color: palette.textPrimary }]}>
-            {currentSession.waterBrokeAt ? 'Water Broke Logged' : 'Log Water Broke'}
-          </Text>
-          <Text style={[styles.waterSub, { color: palette.textSecondary }]}>
-            {currentSession.waterBrokeAt
-              ? `${formatDateTime(currentSession.waterBrokeAt)} · Tap to update or clear`
-              : 'Optional timestamp to share with your care team'}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={palette.textSecondary} />
-      </Pressable>
-
-      {/* Export / Share */}
+      {/* Calm pattern guide strip */}
       <View
         style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
+          styles.patternStrip,
+          {
+            backgroundColor:
+              pattern.status === 'reached'
+                ? palette.warningSurface
+                : pattern.status === 'approaching'
+                ? palette.activeSurface
+                : palette.surface,
+            borderRadius: styleSpec.sectionRadius,
+            borderWidth: styleSpec.sectionBorderWidth,
+            borderColor: palette.border,
+          },
         ]}
       >
-        <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>Export Summary</Text>
-        <View style={styles.exportRow}>
+        <View style={styles.patternHeaderRow}>
+          <View style={[styles.patternDot, { backgroundColor: patternAccent }]} />
+          <Text
+            style={[
+              styles.patternHeading,
+              {
+                color: palette.textPrimary,
+                fontFamily: styleSpec.displayFont,
+              },
+            ]}
+          >
+            Pattern · {rule.label}
+          </Text>
+        </View>
+        <Text style={[styles.patternBody, { color: palette.textSecondary }]}>
+          {pattern.summaryText}
+        </Text>
+        <View style={styles.criteriaRow}>
+          <CriterionItem
+            met={pattern.intervalMet}
+            label={`≤${rule.intervalMinutes}m apart`}
+            palette={palette}
+          />
+          <CriterionItem
+            met={pattern.durationMet}
+            label={`≥${formatDurationShort(rule.durationSeconds)}`}
+            palette={palette}
+          />
+          <CriterionItem
+            met={pattern.spanMet}
+            label={`${pattern.spanMinutes}/${rule.windowMinutes}m`}
+            palette={palette}
+          />
+        </View>
+      </View>
+
+      {/* Quick utility row: Water broke + Share */}
+      <View style={[styles.ruleSection, { borderTopColor: palette.hairline }]}>
+        <Pressable
+          style={styles.listActionRow}
+          onPress={handleWaterBrokeToggle}
+          accessibilityRole="button"
+        >
+          <Ionicons
+            name={currentSession.waterBrokeAt ? 'water' : 'water-outline'}
+            size={19}
+            color={currentSession.waterBrokeAt ? palette.restAccent : palette.textSecondary}
+          />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.rowTitle, { color: palette.textPrimary }]}>
+              {currentSession.waterBrokeAt ? 'Water broke logged' : 'Log water broke'}
+            </Text>
+            {currentSession.waterBrokeAt ? (
+              <Text style={[styles.rowSub, { color: palette.restAccent }]}>
+                {formatDateTime(currentSession.waterBrokeAt)}
+              </Text>
+            ) : null}
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={palette.textMuted} />
+        </Pressable>
+
+        <View style={[styles.exportStrip, { borderTopColor: palette.hairline }]}>
           <Pressable
-            style={[styles.exportBtn, { backgroundColor: palette.elevated, borderColor: palette.border }]}
+            style={styles.exportTextBtn}
             onPress={() => handleShare('last_hour')}
             accessibilityRole="button"
           >
-            <Ionicons name="share-outline" size={18} color={palette.textPrimary} />
-            <Text style={[styles.exportBtnText, { color: palette.textPrimary }]}>Last Hour</Text>
+            <Ionicons name="share-outline" size={16} color={palette.textPrimary} />
+            <Text style={[styles.exportLabel, { color: palette.textPrimary }]}>Share hour</Text>
           </Pressable>
           <Pressable
-            style={[styles.exportBtn, { backgroundColor: palette.elevated, borderColor: palette.border }]}
+            style={styles.exportTextBtn}
             onPress={() => handleShare('full')}
             accessibilityRole="button"
           >
-            <Ionicons name="document-text-outline" size={18} color={palette.textPrimary} />
-            <Text style={[styles.exportBtnText, { color: palette.textPrimary }]}>Full Log</Text>
+            <Ionicons name="document-text-outline" size={16} color={palette.textPrimary} />
+            <Text style={[styles.exportLabel, { color: palette.textPrimary }]}>Share log</Text>
           </Pressable>
           <Pressable
-            style={[styles.exportBtn, { backgroundColor: palette.restSurface, borderColor: palette.restAccent }]}
+            style={styles.exportTextBtn}
             onPress={handleCopy}
             accessibilityRole="button"
           >
-            <Ionicons name="copy-outline" size={18} color={palette.restAccent} />
-            <Text style={[styles.exportBtnText, { color: palette.restAccent }]}>Copy</Text>
+            <Ionicons name="copy-outline" size={16} color={palette.restAccent} />
+            <Text style={[styles.exportLabel, { color: palette.restAccent }]}>
+              {copyFeedback ?? 'Copy'}
+            </Text>
           </Pressable>
         </View>
-        {copyFeedback ? (
-          <Text style={[styles.copyNote, { color: palette.restAccent }]}>{copyFeedback}</Text>
-        ) : null}
       </View>
 
-      {/* Contraction Log */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.logHeader}>
-          <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
-            {currentSession.name} ({sortedDesc.length})
+      {/* Ledger-style contraction timeline */}
+      <View style={[styles.ruleSection, { borderTopColor: palette.hairline }]}>
+        <View style={styles.logHeaderRow}>
+          <Text
+            style={[
+              styles.logHeading,
+              { color: palette.textPrimary, fontFamily: styleSpec.displayFont },
+            ]}
+          >
+            {currentSession.name}
           </Text>
           <Pressable onPress={handleNewSession} hitSlop={8} accessibilityRole="button">
-            <Text style={[styles.newSessionText, { color: palette.restAccent }]}>
-              New Session
-            </Text>
+            <Text style={[styles.linkText, { color: palette.restAccent }]}>New session</Text>
           </Pressable>
         </View>
 
         {sortedDesc.length === 0 ? (
-          <Text style={[styles.emptyText, { color: palette.textSecondary }]}>
-            No contractions logged in this session yet. Tap any future entry to edit time, intensity, or notes.
+          <Text style={[styles.emptyCopy, { color: palette.textMuted }]}>
+            No contractions recorded in this session yet.
           </Text>
         ) : (
-          sortedDesc.map((c, idx) => {
-            const prev = sortedDesc[idx + 1];
-            const dur = getContractionDurationSec(c.startedAt, c.endedAt);
-            const interval = prev ? getIntervalSec(c, prev) : null;
-            return (
-              <Pressable
-                key={c.id}
-                style={[styles.logRow, { borderTopColor: palette.border }]}
-                onPress={() => setEditingContraction(c)}
-                accessibilityRole="button"
-              >
-                <View style={styles.logMainRow}>
-                  <View style={styles.logColStart}>
-                    <Text style={[styles.logTime, { color: palette.textPrimary }]}>
-                      {formatClockTime(c.startedAt)}
-                    </Text>
-                    {c.intensity ? (
-                      <Text style={[styles.intensityTag, { color: palette.activeAccent }]}>
-                        {c.intensity}
+          <View>
+            <View style={[styles.tableHeader, { borderBottomColor: palette.hairline }]}>
+              <Text style={[styles.th, styles.colStart, { color: palette.textMuted }]}>Start</Text>
+              <Text style={[styles.th, styles.colMid, { color: palette.textMuted }]}>Length</Text>
+              <Text style={[styles.th, styles.colMid, { color: palette.textMuted }]}>Interval</Text>
+              <View style={styles.colChevron} />
+            </View>
+            {sortedDesc.map((c, idx) => {
+              const prev = sortedDesc[idx + 1];
+              const dur = getContractionDurationSec(c.startedAt, c.endedAt);
+              const interval = prev ? getIntervalSec(c, prev) : null;
+              return (
+                <Pressable
+                  key={c.id}
+                  style={[styles.tableRow, { borderBottomColor: palette.hairline }]}
+                  onPress={() => setEditingContraction(c)}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.tableMain}>
+                    <View style={styles.colStart}>
+                      <Text style={[styles.tdStart, { color: palette.textPrimary }]}>
+                        {formatClockTime(c.startedAt)}
                       </Text>
-                    ) : null}
-                  </View>
-                  <View style={styles.logCol}>
-                    <Text style={[styles.logCaption, { color: palette.textSecondary }]}>Length</Text>
-                    <Text style={[styles.logMetric, { color: palette.textPrimary }]}>
+                      {c.intensity ? (
+                        <Text style={[styles.tdIntensity, { color: palette.activeAccent }]}>
+                          {c.intensity}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={[styles.tdMetric, styles.colMid, { color: palette.textPrimary }]}>
                       {formatDurationShort(dur)}
                     </Text>
-                  </View>
-                  <View style={styles.logCol}>
-                    <Text style={[styles.logCaption, { color: palette.textSecondary }]}>
-                      Interval
-                    </Text>
-                    <Text style={[styles.logMetric, { color: palette.restAccent }]}>
+                    <Text style={[styles.tdMetric, styles.colMid, { color: palette.restAccent }]}>
                       {formatIntervalShort(interval)}
                     </Text>
+                    <View style={styles.colChevron}>
+                      <Ionicons name="chevron-forward" size={14} color={palette.textMuted} />
+                    </View>
                   </View>
-                  <Ionicons name="create-outline" size={18} color={palette.textSecondary} />
-                </View>
-                {c.note ? (
-                  <Text style={[styles.notePreview, { color: palette.textSecondary }]} numberOfLines={2}>
-                    “{c.note}”
-                  </Text>
-                ) : null}
-              </Pressable>
-            );
-          })
+                  {c.note ? (
+                    <Text
+                      style={[styles.noteLine, { color: palette.textSecondary }]}
+                      numberOfLines={2}
+                    >
+                      {c.note}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
         )}
       </View>
 
-      {/* Archived Sessions */}
+      {/* Past sessions */}
       {archivedSessions.length > 0 ? (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
+        <View style={[styles.ruleSection, { borderTopColor: palette.hairline }]}>
           <Pressable
-            style={styles.logHeader}
+            style={styles.logHeaderRow}
             onPress={() => setShowArchived((v) => !v)}
             accessibilityRole="button"
           >
-            <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
-              Past Sessions ({archivedSessions.length})
+            <Text style={[styles.logHeading, { color: palette.textPrimary, fontFamily: styleSpec.displayFont }]}>
+              Past sessions ({archivedSessions.length})
             </Text>
             <Ionicons
               name={showArchived ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color={palette.textSecondary}
+              size={18}
+              color={palette.textMuted}
             />
           </Pressable>
           {showArchived
             ? archivedSessions.map((session) => (
                 <View
                   key={session.id}
-                  style={[styles.archiveRow, { borderTopColor: palette.border }]}
+                  style={[styles.archiveItem, { borderTopColor: palette.hairline }]}
                 >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[styles.logTime, { color: palette.textPrimary }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowTitle, { color: palette.textPrimary }]}>
                       {session.name}
                     </Text>
-                    <Text style={[styles.logCaption, { color: palette.textSecondary }]}>
+                    <Text style={[styles.rowSub, { color: palette.textMuted }]}>
                       {session.contractions.length} contractions · {formatDateTime(session.createdAt)}
                     </Text>
                   </View>
-                  <Pressable
-                    onPress={() => handleShareArchived(session)}
-                    hitSlop={10}
-                    accessibilityLabel={`Share ${session.name}`}
-                  >
-                    <Ionicons name="share-outline" size={20} color={palette.restAccent} />
+                  <Pressable onPress={() => handleShareArchived(session)} hitSlop={10}>
+                    <Ionicons name="share-outline" size={18} color={palette.restAccent} />
                   </Pressable>
                   <Pressable
                     onPress={() =>
-                      Alert.alert('Delete archived session?', `Remove ${session.name}?`, [
+                      Alert.alert('Delete session?', `Remove ${session.name}?`, [
                         { text: 'Cancel', style: 'cancel' },
                         {
                           text: 'Delete',
@@ -403,9 +432,8 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
                       ])
                     }
                     hitSlop={10}
-                    accessibilityLabel={`Delete ${session.name}`}
                   >
-                    <Ionicons name="trash-outline" size={20} color={palette.danger} />
+                    <Ionicons name="trash-outline" size={18} color={palette.danger} />
                   </Pressable>
                 </View>
               ))
@@ -413,27 +441,19 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
         </View>
       ) : null}
 
-      {/* Supportive medical disclaimer */}
-      <View
-        style={[
-          styles.disclaimerCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <Text style={[styles.disclaimerText, { color: palette.textSecondary }]}>
+      {/* Calm medical note & care contact */}
+      <View style={[styles.disclaimerBlock, { borderTopColor: palette.hairline }]}>
+        <Text style={[styles.disclaimerCopy, { color: palette.textMuted }]}>
           {MEDICAL_DISCLAIMER}
         </Text>
         <Pressable
-          style={[
-            styles.callBtn,
-            { backgroundColor: palette.activeSurface, borderColor: palette.activeAccent },
-          ]}
           onPress={onOpenCallModal}
+          style={[styles.careLink, { backgroundColor: palette.activeSurface }]}
           accessibilityRole="button"
         >
-          <Ionicons name="call" size={18} color={palette.activeAccent} />
-          <Text style={[styles.callBtnText, { color: palette.activeAccent }]}>
-            Call Care Provider / Emergency
+          <Ionicons name="call-outline" size={16} color={palette.activeAccent} />
+          <Text style={[styles.careLinkText, { color: palette.activeAccent }]}>
+            Call care provider or emergency
           </Text>
         </Pressable>
       </View>
@@ -446,229 +466,220 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
   );
 };
 
-const CheckPill: React.FC<{
+const CriterionItem: React.FC<{
   met: boolean;
   label: string;
   palette: ReturnType<typeof useContractions>['palette'];
 }> = ({ met, label, palette }) => (
-  <View
-    style={[
-      styles.checkPill,
-      {
-        backgroundColor: met ? palette.restSurface : palette.surface,
-        borderColor: met ? palette.restAccent : palette.border,
-      },
-    ]}
-  >
+  <View style={styles.criterion}>
     <Ionicons
       name={met ? 'checkmark-circle' : 'ellipse-outline'}
-      size={14}
-      color={met ? palette.restAccent : palette.textSecondary}
+      size={13}
+      color={met ? palette.restAccent : palette.textMuted}
     />
-    <Text style={[styles.checkPillText, { color: palette.textPrimary }]}>{label}</Text>
+    <Text
+      style={[
+        styles.criterionText,
+        { color: met ? palette.textPrimary : palette.textMuted },
+      ]}
+    >
+      {label}
+    </Text>
   </View>
 );
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 32,
-    gap: 14,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 34,
+    gap: 22,
   },
-  card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
+  section: {
     gap: 12,
   },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: '700',
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: '600',
   },
-  statsGrid: {
+  metricsRow: {
     flexDirection: 'row',
-    gap: 10,
+    alignItems: 'center',
   },
-  statBox: {
+  metricBlock: {
     flex: 1,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
     alignItems: 'center',
     gap: 4,
   },
-  statLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+  metricDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 36,
   },
-  statValue: {
-    fontSize: 19,
-    fontWeight: '700',
+  metricValue: {
+    fontSize: 28,
     fontVariant: ['tabular-nums'],
   },
-  patternCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
+  metricCaption: {
+    fontSize: 12,
+  },
+  patternStrip: {
+    padding: 18,
     gap: 8,
   },
-  patternHeader: {
+  patternHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  patternTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+  patternDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  patternSummary: {
+  patternHeading: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  patternBody: {
     fontSize: 14,
     lineHeight: 20,
   },
-  checkRow: {
+  criteriaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 2,
+    gap: 14,
+    marginTop: 4,
   },
-  checkPill: {
+  criterion: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
   },
-  checkPillText: {
+  criterionText: {
     fontSize: 12,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  waterRow: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
+  ruleSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 16,
+    gap: 12,
+  },
+  listActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    minHeight: 44,
   },
-  waterTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  waterTitle: {
+  rowTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '500',
   },
-  waterSub: {
-    fontSize: 13,
+  rowSub: {
+    fontSize: 12,
+    marginTop: 2,
   },
-  exportRow: {
+  exportStrip: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
     flexDirection: 'row',
-    gap: 8,
+    justifyContent: 'space-around',
   },
-  exportBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
+  exportTextBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
   },
-  exportBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  copyNote: {
+  exportLabel: {
     fontSize: 13,
     fontWeight: '600',
-    textAlign: 'center',
   },
-  logHeader: {
+  logHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  newSessionText: {
-    fontSize: 14,
-    fontWeight: '700',
+  logHeading: {
+    fontSize: 17,
+    fontWeight: '600',
   },
-  emptyText: {
-    fontSize: 14,
-    lineHeight: 20,
+  linkText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
-  logRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
+  emptyCopy: {
+    fontSize: 14,
     paddingVertical: 12,
-    gap: 6,
   },
-  logMainRow: {
+  tableHeader: {
+    flexDirection: 'row',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 8,
+  },
+  th: {
+    fontSize: 11,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  colStart: { flex: 1.3 },
+  colMid: { flex: 1 },
+  colChevron: { width: 20, alignItems: 'flex-end' },
+  tableRow: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+    gap: 4,
+  },
+  tableMain: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
   },
-  logColStart: { flex: 1.2 },
-  logCol: { flex: 1 },
-  logTime: {
+  tdStart: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  intensityTag: {
-    fontSize: 12,
-    fontWeight: '600',
+  tdIntensity: {
+    fontSize: 11,
     textTransform: 'capitalize',
     marginTop: 2,
   },
-  logCaption: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  logMetric: {
+  tdMetric: {
     fontSize: 15,
-    fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    marginTop: 2,
   },
-  notePreview: {
+  noteLine: {
     fontSize: 13,
     fontStyle: 'italic',
   },
-  archiveRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 12,
+  archiveItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+    gap: 16,
+  },
+  disclaimerBlock: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 18,
     gap: 14,
   },
-  disclaimerCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    gap: 12,
+  disclaimerCopy: {
+    fontSize: 12,
+    lineHeight: 18,
   },
-  disclaimerText: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  callBtn: {
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
+  careLink: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    minHeight: 48,
+    borderRadius: 999,
   },
-  callBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
+  careLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

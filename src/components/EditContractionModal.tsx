@@ -35,7 +35,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
   contraction,
   onClose,
 }) => {
-  const { palette, updateContraction, deleteContraction } = useContractions();
+  const { palette, styleSpec, updateContraction, deleteContraction } = useContractions();
   const [durationSec, setDurationSec] = useState(0);
   const [startOffsetMin, setStartOffsetMin] = useState(0);
   const [intensity, setIntensity] = useState<Intensity | undefined>(undefined);
@@ -70,7 +70,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
   const handleDelete = () => {
     Alert.alert(
       'Delete contraction?',
-      `Remove the contraction logged at ${formatClockTime(contraction.startedAt)}?`,
+      `Remove the entry from ${formatClockTime(contraction.startedAt)}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -92,22 +92,27 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View
-          style={[styles.sheet, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
+        <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
           <View style={styles.headerRow}>
-            <Text style={[styles.title, { color: palette.textPrimary }]}>Edit Contraction</Text>
+            <Text
+              style={[
+                styles.title,
+                { color: palette.textPrimary, fontFamily: styleSpec.displayFont },
+              ]}
+            >
+              Edit entry
+            </Text>
             <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close editor">
-              <Ionicons name="close" size={24} color={palette.textSecondary} />
+              <Ionicons name="close" size={22} color={palette.textSecondary} />
             </Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-            <View style={[styles.controlBox, { backgroundColor: palette.elevated, borderColor: palette.border }]}>
-              <Text style={[styles.label, { color: palette.textSecondary }]}>Start Time</Text>
-              <View style={styles.stepperRow}>
+            <View style={[styles.controlRow, { borderBottomColor: palette.hairline }]}>
+              <Text style={[styles.label, { color: palette.textSecondary }]}>Start time</Text>
+              <View style={styles.stepper}>
                 <Pressable
-                  style={[styles.stepBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
+                  style={[styles.stepBtn, { backgroundColor: palette.elevated }]}
                   onPress={() => setStartOffsetMin((v) => v - 1)}
                 >
                   <Text style={[styles.stepBtnText, { color: palette.textPrimary }]}>-1m</Text>
@@ -116,7 +121,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
                   {formatClockTime(adjustedStart)}
                 </Text>
                 <Pressable
-                  style={[styles.stepBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
+                  style={[styles.stepBtn, { backgroundColor: palette.elevated }]}
                   onPress={() => setStartOffsetMin((v) => v + 1)}
                 >
                   <Text style={[styles.stepBtnText, { color: palette.textPrimary }]}>+1m</Text>
@@ -124,11 +129,11 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
               </View>
             </View>
 
-            <View style={[styles.controlBox, { backgroundColor: palette.elevated, borderColor: palette.border }]}>
+            <View style={[styles.controlRow, { borderBottomColor: palette.hairline }]}>
               <Text style={[styles.label, { color: palette.textSecondary }]}>Duration</Text>
-              <View style={styles.stepperRow}>
+              <View style={styles.stepper}>
                 <Pressable
-                  style={[styles.stepBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
+                  style={[styles.stepBtn, { backgroundColor: palette.elevated }]}
                   onPress={() => setDurationSec((v) => Math.max(1, v - 5))}
                 >
                   <Text style={[styles.stepBtnText, { color: palette.textPrimary }]}>-5s</Text>
@@ -137,7 +142,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
                   {formatDurationShort(durationSec)}
                 </Text>
                 <Pressable
-                  style={[styles.stepBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
+                  style={[styles.stepBtn, { backgroundColor: palette.elevated }]}
                   onPress={() => setDurationSec((v) => v + 5)}
                 >
                   <Text style={[styles.stepBtnText, { color: palette.textPrimary }]}>+5s</Text>
@@ -146,9 +151,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: palette.textSecondary }]}>
-                Intensity (optional)
-              </Text>
+              <Text style={[styles.label, { color: palette.textSecondary }]}>Intensity</Text>
               <View style={styles.chipRow}>
                 {INTENSITIES.map((item) => {
                   const selected = intensity === item.value;
@@ -158,8 +161,8 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
                       style={[
                         styles.chip,
                         {
-                          backgroundColor: selected ? palette.activeSurface : palette.elevated,
-                          borderColor: selected ? palette.activeAccent : palette.border,
+                          backgroundColor: selected ? palette.activeSurface : 'transparent',
+                          borderColor: selected ? palette.activeAccent : palette.hairline,
                         },
                       ]}
                       onPress={() => setIntensity(selected ? undefined : item.value)}
@@ -167,7 +170,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
                       <Text
                         style={[
                           styles.chipText,
-                          { color: selected ? palette.activeAccent : palette.textPrimary },
+                          { color: selected ? palette.activeAccent : palette.textSecondary },
                         ]}
                       >
                         {item.label}
@@ -179,20 +182,19 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: palette.textSecondary }]}>Note (optional)</Text>
+              <Text style={[styles.label, { color: palette.textSecondary }]}>Note</Text>
               <TextInput
                 style={[
                   styles.input,
                   {
                     backgroundColor: palette.elevated,
-                    borderColor: palette.border,
                     color: palette.textPrimary,
                   },
                 ]}
                 value={note}
                 onChangeText={setNote}
-                placeholder="e.g., Lower back pressure, peaked slowly"
-                placeholderTextColor={palette.textSecondary}
+                placeholder="Optional note (e.g., lower back pressure)"
+                placeholderTextColor={palette.textMuted}
                 multiline
                 maxLength={200}
               />
@@ -201,10 +203,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
 
           <View style={styles.actionRow}>
             <Pressable
-              style={[
-                styles.deleteBtn,
-                { backgroundColor: palette.dangerSurface, borderColor: palette.danger },
-              ]}
+              style={[styles.deleteBtn, { backgroundColor: palette.dangerSurface }]}
               onPress={handleDelete}
               accessibilityRole="button"
               accessibilityLabel="Delete contraction"
@@ -216,7 +215,7 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
               onPress={handleSave}
               accessibilityRole="button"
             >
-              <Text style={[styles.saveBtnText, { color: palette.onAccent }]}>Save Changes</Text>
+              <Text style={[styles.saveBtnText, { color: palette.onAccent }]}>Save</Text>
             </Pressable>
           </View>
         </View>
@@ -232,11 +231,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    padding: 20,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    padding: 22,
     maxHeight: '88%',
   },
   headerRow: {
@@ -247,68 +244,65 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   content: {
-    gap: 14,
-    paddingBottom: 12,
+    gap: 16,
+    paddingBottom: 14,
   },
-  controlBox: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
+  controlRow: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 14,
     gap: 10,
   },
-  stepperRow: {
+  stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   stepBtn: {
-    minWidth: 68,
-    minHeight: 44,
-    borderRadius: 12,
-    borderWidth: 1,
+    minWidth: 64,
+    minHeight: 42,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
   valueText: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 19,
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   fieldGroup: {
     gap: 8,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
   chipRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   chip: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
+    minHeight: 44,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chipText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
   },
   input: {
     borderRadius: 14,
-    borderWidth: 1,
     padding: 14,
     minHeight: 74,
     textAlignVertical: 'top',
@@ -316,26 +310,25 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     marginTop: 8,
   },
   deleteBtn: {
-    width: 54,
-    minHeight: 54,
-    borderRadius: 14,
-    borderWidth: 1,
+    width: 52,
+    minHeight: 52,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveBtn: {
     flex: 1,
-    minHeight: 54,
-    borderRadius: 14,
+    minHeight: 52,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

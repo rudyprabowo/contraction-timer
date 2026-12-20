@@ -36,6 +36,7 @@ import {
   updateOverlay,
 } from '../native/floatingOverlay';
 import { getPalette, ThemePalette } from '../theme/colors';
+import { getStyleSpec, VisualStyleSpec } from '../theme/designSystem';
 
 export const SHORT_TAP_THRESHOLD_SEC = 5;
 
@@ -60,6 +61,7 @@ interface ContractionContextValue {
   archivedSessions: LaborSession[];
   settings: AppSettings;
   palette: ThemePalette;
+  styleSpec: VisualStyleSpec;
   overlaySupported: boolean;
   overlayPermissionGranted: boolean;
   undoAvailable: boolean;
@@ -101,7 +103,14 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [lastSavedContractionId, setLastSavedContractionId] = useState<string | null>(null);
 
   const overlaySupported = isOverlaySupported();
-  const palette = useMemo(() => getPalette(settings.themeMode), [settings.themeMode]);
+  const palette = useMemo(
+    () => getPalette(settings.themeMode, settings.visualStyle),
+    [settings.themeMode, settings.visualStyle]
+  );
+  const styleSpec = useMemo(
+    () => getStyleSpec(settings.visualStyle),
+    [settings.visualStyle]
+  );
 
   const activeRef = useRef<number | null>(activeContractionStart);
   const sessionRef = useRef<LaborSession>(currentSession);
@@ -562,6 +571,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       archivedSessions,
       settings,
       palette,
+      styleSpec,
       overlaySupported,
       overlayPermissionGranted,
       undoAvailable: undoAction !== null,
@@ -594,6 +604,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       overlayPermissionGranted,
       overlaySupported,
       palette,
+      styleSpec,
       refreshOverlayPermission,
       setLastContractionIntensity,
       setWaterBrokeAt,

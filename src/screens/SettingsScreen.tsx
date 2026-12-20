@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useContractions } from '../context/ContractionContext';
-import { PATTERN_PRESETS, PatternRuleId } from '../types/contraction';
+import { PATTERN_PRESETS, PatternRuleId, VisualStyle } from '../types/contraction';
+import { VISUAL_STYLE_ORDER, VISUAL_STYLES } from '../theme/designSystem';
 
 interface SettingsScreenProps {
   onOpenOverlayModal: (mode: 'permission' | 'unsupported') => void;
@@ -22,6 +23,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
   const {
     settings,
     palette,
+    styleSpec,
     overlaySupported,
     overlayPermissionGranted,
     updateSettings,
@@ -45,6 +47,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
     } else if (result === 'unsupported') {
       onOpenOverlayModal('unsupported');
     }
+  };
+
+  const selectVisualStyle = (visualStyle: VisualStyle) => {
+    updateSettings({ visualStyle });
   };
 
   const selectPreset = (id: PatternRuleId) => {
@@ -99,19 +105,84 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
     });
   };
 
+  const sectionHeadingStyle = [
+    styles.sectionTitle,
+    {
+      color: palette.textMuted,
+      textTransform: (styleSpec.uppercaseLabels ? 'uppercase' : 'none') as 'uppercase' | 'none',
+      letterSpacing: styleSpec.uppercaseLabels ? 1.1 : 0.3,
+    },
+  ];
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
+      {/* Visual Style Switcher */}
+      <View style={styles.section}>
+        <Text style={sectionHeadingStyle}>Visual style</Text>
+        <View style={styles.styleList}>
+          {VISUAL_STYLE_ORDER.map((id) => {
+            const spec = VISUAL_STYLES[id];
+            const selected = settings.visualStyle === id;
+            return (
+              <Pressable
+                key={id}
+                onPress={() => selectVisualStyle(id)}
+                style={[
+                  styles.styleOption,
+                  {
+                    backgroundColor: selected ? palette.surface : 'transparent',
+                    borderRadius: Math.max(12, styleSpec.sectionRadius),
+                    borderColor: selected ? palette.restAccent : palette.hairline,
+                  },
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+              >
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text
+                    style={[
+                      styles.styleName,
+                      {
+                        color: palette.textPrimary,
+                        fontFamily: spec.displayFont,
+                        fontWeight: selected ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    {spec.name}
+                  </Text>
+                  <Text style={[styles.styleTagline, { color: palette.textSecondary }]}>
+                    {spec.tagline}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={20}
+                  color={selected ? palette.restAccent : palette.textMuted}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
       {/* Floating Overlay */}
-      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <View style={styles.rowBetween}>
-          <View style={styles.titleRow}>
-            <Ionicons name="layers-outline" size={20} color={palette.restAccent} />
-            <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
-              Floating Overlay Bubble
+      <View style={[styles.section, styles.divided, { borderTopColor: palette.hairline }]}>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.itemLabel, { color: palette.textPrimary }]}>
+              Floating overlay bubble
+            </Text>
+            <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
+              {overlaySupported
+                ? overlayPermissionGranted
+                  ? 'Drag onto the × circle to dismiss · tap pill to start or stop'
+                  : 'Needs "Display over other apps" permission on Android'
+                : 'Active in compiled Android APK builds'}
             </Text>
           </View>
           <Switch
@@ -121,30 +192,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
             thumbColor="#FFFFFF"
           />
         </View>
-        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          {overlaySupported
-            ? overlayPermissionGranted
-              ? 'Permission granted. Show a draggable Start/Stop pill above other apps with a persistent lock-screen notification.'
-              : 'Requires Android "Display over other apps" permission so the timer bubble can float above other apps.'
-            : 'Available in Android builds compiled with the native module (not in Expo Go or Web preview).'}
-        </Text>
         <Pressable
-          style={[styles.secondaryBtn, { borderColor: palette.border, backgroundColor: palette.elevated }]}
           onPress={() => onOpenOverlayModal(overlaySupported ? 'permission' : 'unsupported')}
+          style={styles.textLinkRow}
           accessibilityRole="button"
         >
-          <Text style={[styles.secondaryBtnText, { color: palette.textPrimary }]}>
-            {overlaySupported ? 'Overlay Permission Details' : 'How to Enable on Android'}
+          <Text style={[styles.textLink, { color: palette.restAccent }]}>
+            {overlaySupported ? 'Permission details' : 'How to enable on Android'}
           </Text>
+          <Ionicons name="chevron-forward" size={14} color={palette.restAccent} />
         </Pressable>
       </View>
 
-      {/* Pattern Rule */}
-      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>Labor Pattern Rule</Text>
-        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          Choose the guideline your OB/GYN or midwife recommended.
-        </Text>
+      {/* Labor Pattern Rule */}
+      <View style={[styles.section, styles.divided, { borderTopColor: palette.hairline }]}>
+        <Text style={sectionHeadingStyle}>Pattern guideline</Text>
         <View style={styles.presetRow}>
           {PRESET_ORDER.map((id) => {
             const active = settings.patternRule.id === id;
@@ -155,8 +217,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
                 style={[
                   styles.presetChip,
                   {
-                    backgroundColor: active ? palette.restSurface : palette.elevated,
-                    borderColor: active ? palette.restAccent : palette.border,
+                    backgroundColor: active ? palette.restSurface : 'transparent',
+                    borderColor: active ? palette.restAccent : palette.hairline,
                   },
                 ]}
                 onPress={() => selectPreset(id)}
@@ -164,8 +226,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
               >
                 <Text
                   style={[
-                    styles.presetChipText,
-                    { color: active ? palette.restAccent : palette.textPrimary },
+                    styles.presetText,
+                    { color: active ? palette.restAccent : palette.textSecondary },
                   ]}
                 >
                   {label}
@@ -178,13 +240,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
         {settings.patternRule.id === 'custom' ? (
           <View style={styles.customGrid}>
             <View style={styles.customField}>
-              <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-                Interval (min)
-              </Text>
+              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Interval (min)</Text>
               <TextInput
                 style={[
                   styles.input,
-                  { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
+                  { backgroundColor: palette.surface, color: palette.textPrimary },
                 ]}
                 keyboardType="number-pad"
                 value={customInterval}
@@ -192,13 +252,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
               />
             </View>
             <View style={styles.customField}>
-              <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-                Duration (sec)
-              </Text>
+              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Length (sec)</Text>
               <TextInput
                 style={[
                   styles.input,
-                  { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
+                  { backgroundColor: palette.surface, color: palette.textPrimary },
                 ]}
                 keyboardType="number-pad"
                 value={customDuration}
@@ -206,13 +264,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
               />
             </View>
             <View style={styles.customField}>
-              <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-                Window (min)
-              </Text>
+              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Window (min)</Text>
               <TextInput
                 style={[
                   styles.input,
-                  { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
+                  { backgroundColor: palette.surface, color: palette.textPrimary },
                 ]}
                 keyboardType="number-pad"
                 value={customWindow}
@@ -224,53 +280,40 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
       </View>
 
       {/* Care Contacts */}
-      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>Care Contacts</Text>
+      <View style={[styles.section, styles.divided, { borderTopColor: palette.hairline }]}>
+        <Text style={sectionHeadingStyle}>Care contacts</Text>
         <View style={styles.fieldGroup}>
-          <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-            OB / Midwife / Triage Label
+          <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+            OB / Midwife / Triage
           </Text>
           <TextInput
-            style={[
-              styles.input,
-              { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
-            ]}
+            style={[styles.input, { backgroundColor: palette.surface, color: palette.textPrimary }]}
             value={settings.careContact.providerName}
             onChangeText={(providerName) =>
               updateSettings({ careContact: { ...settings.careContact, providerName } })
             }
             placeholder="e.g., Dr. Lin / Labor Triage"
-            placeholderTextColor={palette.textSecondary}
+            placeholderTextColor={palette.textMuted}
           />
         </View>
         <View style={styles.fieldGroup}>
-          <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-            Care Provider Phone
-          </Text>
+          <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Provider phone</Text>
           <TextInput
-            style={[
-              styles.input,
-              { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
-            ]}
+            style={[styles.input, { backgroundColor: palette.surface, color: palette.textPrimary }]}
             value={settings.careContact.providerPhone}
             onChangeText={(providerPhone) =>
               updateSettings({ careContact: { ...settings.careContact, providerPhone } })
             }
-            placeholder="Enter phone number"
-            placeholderTextColor={palette.textSecondary}
+            placeholder="Phone number"
+            placeholderTextColor={palette.textMuted}
             keyboardType="phone-pad"
           />
         </View>
         <View style={styles.customGrid}>
           <View style={[styles.customField, { flex: 1.2 }]}>
-            <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-              Emergency Label
-            </Text>
+            <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Emergency label</Text>
             <TextInput
-              style={[
-                styles.input,
-                { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
-              ]}
+              style={[styles.input, { backgroundColor: palette.surface, color: palette.textPrimary }]}
               value={settings.careContact.emergencyLabel}
               onChangeText={(emergencyLabel) =>
                 updateSettings({ careContact: { ...settings.careContact, emergencyLabel } })
@@ -278,14 +321,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
             />
           </View>
           <View style={[styles.customField, { flex: 1 }]}>
-            <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>
-              Emergency Phone
-            </Text>
+            <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Number</Text>
             <TextInput
-              style={[
-                styles.input,
-                { backgroundColor: palette.elevated, borderColor: palette.border, color: palette.textPrimary },
-              ]}
+              style={[styles.input, { backgroundColor: palette.surface, color: palette.textPrimary }]}
               value={settings.careContact.emergencyPhone}
               onChangeText={(emergencyPhone) =>
                 updateSettings({ careContact: { ...settings.careContact, emergencyPhone } })
@@ -297,14 +335,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
       </View>
 
       {/* Appearance & Comfort */}
-      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>Appearance & Comfort</Text>
+      <View style={[styles.section, styles.divided, { borderTopColor: palette.hairline }]}>
+        <Text style={sectionHeadingStyle}>Comfort</Text>
 
         <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.switchLabel, { color: palette.textPrimary }]}>Dark Mode</Text>
-            <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-              Dim-room friendly charcoal palette
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.itemLabel, { color: palette.textPrimary }]}>Dark mode</Text>
+            <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
+              Dim-room friendly contrast
             </Text>
           </View>
           <Switch
@@ -315,13 +353,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
           />
         </View>
 
-        <View style={[styles.switchRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border, paddingTop: 12 }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.switchLabel, { color: palette.textPrimary }]}>
-              Keep Screen Awake
+        <View style={[styles.switchRow, styles.subDivider, { borderTopColor: palette.hairline }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.itemLabel, { color: palette.textPrimary }]}>
+              Keep screen awake
             </Text>
-            <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-              Prevents dimming while timing an active contraction
+            <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
+              Stay lit while timing a contraction
             </Text>
           </View>
           <Switch
@@ -332,13 +370,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
           />
         </View>
 
-        <View style={[styles.switchRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border, paddingTop: 12 }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.switchLabel, { color: palette.textPrimary }]}>
-              Haptic Feedback
+        <View style={[styles.switchRow, styles.subDivider, { borderTopColor: palette.hairline }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.itemLabel, { color: palette.textPrimary }]}>
+              Haptic feedback
             </Text>
-            <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-              Gentle vibration when starting or stopping
+            <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
+              Gentle pulse on start and stop
             </Text>
           </View>
           <Switch
@@ -356,47 +394,66 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 32,
-    gap: 14,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 36,
+    gap: 22,
   },
-  card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
+  section: {
     gap: 12,
   },
-  rowBetween: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+  divided: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 20,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  helperText: {
+  sectionTitle: {
     fontSize: 13,
-    lineHeight: 19,
+    fontWeight: '600',
   },
-  secondaryBtn: {
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
+  styleList: {
+    gap: 8,
+  },
+  styleOption: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
   },
-  secondaryBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
+  styleName: {
+    fontSize: 16,
+  },
+  styleTagline: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  subDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+  },
+  itemLabel: {
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  itemHelper: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  textLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+  },
+  textLink: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   presetRow: {
     flexDirection: 'row',
@@ -404,15 +461,15 @@ const styles = StyleSheet.create({
   },
   presetChip: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    borderWidth: 1,
+    minHeight: 42,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  presetChipText: {
-    fontSize: 14,
-    fontWeight: '700',
+  presetText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   customGrid: {
     flexDirection: 'row',
@@ -427,23 +484,13 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   input: {
     borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     minHeight: 46,
     fontSize: 15,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  switchLabel: {
-    fontSize: 15,
-    fontWeight: '600',
   },
 });
