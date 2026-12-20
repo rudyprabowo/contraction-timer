@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
 import { Ionicons } from '@expo/vector-icons';
 import { ContractionProvider, useContractions } from './src/context/ContractionContext';
 import { TimerScreen } from './src/screens/TimerScreen';
@@ -14,8 +15,17 @@ import { WaveLogo } from './src/components/WaveLogo';
 type Tab = 'timer' | 'summary' | 'settings';
 
 const AppShell: React.FC = () => {
-  const { hydrated, palette, styleSpec, settings, overlaySupported, toggleOverlay } =
-    useContractions();
+  const [fontsLoaded, fontError] = useFonts(Ionicons.font);
+  const {
+    hydrated,
+    palette,
+    styleSpec,
+    settings,
+    overlaySupported,
+    toggleOverlay,
+    partnerRoom,
+    syncStatus,
+  } = useContractions();
   const [activeTab, setActiveTab] = useState<Tab>('timer');
   const [callModalVisible, setCallModalVisible] = useState(false);
   const [overlayModalState, setOverlayModalState] = useState<{
@@ -32,7 +42,7 @@ const AppShell: React.FC = () => {
     }
   };
 
-  if (!hydrated) {
+  if (!hydrated || (!fontsLoaded && !fontError)) {
     return (
       <SafeAreaView style={[styles.loadingWrap, { backgroundColor: palette.bg }]}>
         <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
@@ -84,6 +94,31 @@ const AppShell: React.FC = () => {
         </View>
 
         <View style={styles.headerActions}>
+          {partnerRoom ? (
+            <Pressable
+              onPress={() => setActiveTab('settings')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Partner sync status"
+              style={[styles.syncIndicator, { backgroundColor: palette.surface }]}
+            >
+              <View
+                style={[
+                  styles.syncDot,
+                  {
+                    backgroundColor:
+                      syncStatus === 'synced'
+                        ? palette.restAccent
+                        : syncStatus === 'error'
+                        ? palette.danger
+                        : palette.warning,
+                  },
+                ]}
+              />
+              <Ionicons name="people-outline" size={14} color={palette.textSecondary} />
+            </Pressable>
+          ) : null}
+
           <Pressable
             onPress={handleOverlayToggle}
             hitSlop={8}
@@ -155,8 +190,8 @@ const AppShell: React.FC = () => {
         >
           <TabButton
             label="Timer"
-            activeIcon="radio-button-on"
-            inactiveIcon="radio-button-off"
+            activeIcon="timer"
+            inactiveIcon="timer-outline"
             active={activeTab === 'timer'}
             onPress={() => setActiveTab('timer')}
             palette={palette}
@@ -286,6 +321,19 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  syncIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    height: 30,
+    borderRadius: 999,
+  },
+  syncDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   body: {
     flex: 1,

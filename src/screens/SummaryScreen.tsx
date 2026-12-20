@@ -355,9 +355,11 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
                       <Text style={[styles.tdStart, { color: palette.textPrimary }]}>
                         {formatClockTime(c.startedAt)}
                       </Text>
-                      {c.intensity ? (
+                      {c.intensity || c.loggedByName ? (
                         <Text style={[styles.tdIntensity, { color: palette.activeAccent }]}>
-                          {c.intensity}
+                          {[c.intensity, c.loggedByName ? `by ${c.loggedByName}` : null]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </Text>
                       ) : null}
                     </View>

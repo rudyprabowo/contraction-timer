@@ -46,6 +46,23 @@ This project includes a GitHub Actions workflow at `.github/workflows/build-andr
 6. Unzip the download on your computer or Android phone, transfer `app-release.apk` to your phone, tap it, and allow *"Install unknown apps"* when prompted.
 7. Inside the app, tap **Bubble** in the top bar (or enable **Floating Overlay Bubble** in **Settings**) and grant *"Display over other apps"*.
 
+## Enable Google Sign-In & Real-Time Partner Sync (Supabase)
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** in Supabase, paste the contents of [supabase/schema.sql](supabase/schema.sql), and click **Run**.
+   - This creates `partner_rooms`, `room_members`, and `shared_contractions` with Row-Level Security, the `join_room_by_code` RPC, and Realtime enabled.
+3. Enable Google OAuth in Supabase:
+   - Go to **Authentication → Providers → Google** and add your Google Cloud OAuth Client ID & Secret.
+   - Go to **Authentication → URL Configuration → Redirect URLs** and add:
+     ```
+     contractiontimer://auth-callback
+     ```
+4. Add your Supabase keys as GitHub repository secrets (**Settings → Secrets and variables → Actions → New repository secret**):
+   - `EXPO_PUBLIC_SUPABASE_URL` — your Supabase Project URL
+   - `EXPO_PUBLIC_SUPABASE_ANON_KEY` — your Supabase `anon` / public key
+5. Push (or click **Run workflow** in the Actions tab) to rebuild `app-release.apk`.
+6. On both phones: open **Settings → Partner sync → Continue with Google**. One partner taps **Create partner invite code** (e.g., `AB3-K9P`), and the other enters that code and taps **Join**. Both phones now stay in real-time sync — either partner can start, stop, edit, or delete contractions!
+
 ## Enabling the Android Floating Overlay Bubble (Manual / Local)
 
 Expo Go does not load custom native modules, so the system-wide floating overlay bubble is active in custom Android dev builds or release APKs:

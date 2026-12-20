@@ -43,6 +43,7 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
   const {
     now,
     activeContractionStart,
+    activeStartedByName,
     currentSession,
     settings,
     palette,
@@ -165,7 +166,9 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
 
   // Whisper-quiet top status line
   const statusLine = isActive
-    ? sincePrevStartSec !== null
+    ? activeStartedByName
+      ? `Active · started by ${activeStartedByName}`
+      : sincePrevStartSec !== null
       ? `Contraction active · ${formatIntervalShort(sincePrevStartSec)} since last`
       : 'Contraction active · breathe slowly'
     : latestContraction

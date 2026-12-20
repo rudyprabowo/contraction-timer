@@ -11,10 +11,14 @@ import { AppState, AppStateStatus } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import {
   AppSettings,
+  AuthUser,
   Contraction,
   DEFAULT_SETTINGS,
   Intensity,
   LaborSession,
+  PartnerMember,
+  PartnerRoom,
+  SyncStatus,
 } from '../types/contraction';
 import {
   createNewSession,
@@ -37,6 +41,27 @@ import {
 } from '../native/floatingOverlay';
 import { getPalette, ThemePalette } from '../theme/colors';
 import { getStyleSpec, VisualStyleSpec } from '../theme/designSystem';
+import { isSupabaseConfigured } from '../services/supabase';
+import {
+  createPartnerRoom as createPartnerRoomRemote,
+  fetchRoomSnapshot,
+  findExistingUserRoom,
+  getCurrentAuthUser,
+  joinPartnerRoom as joinPartnerRoomRemote,
+  leavePartnerRoom as leavePartnerRoomRemote,
+  RoomSnapshot,
+  signInWithGoogle as signInWithGoogleRemote,
+  signOutGoogle as signOutGoogleRemote,
+  subscribeToAuthChanges,
+  subscribeToRoom,
+  syncClearActiveContraction,
+  syncDeleteContraction,
+  syncResetRoomSession,
+  syncStartContraction,
+  syncStopContraction,
+  syncUpsertContraction,
+  syncWaterBroke,
+} from '../services/partnerSync';
 
 export const SHORT_TAP_THRESHOLD_SEC = 5;
 
@@ -57,6 +82,7 @@ interface ContractionContextValue {
   hydrated: boolean;
   now: number;
   activeContractionStart: number | null;
+  activeStartedByName: string | null;
   currentSession: LaborSession;
   archivedSessions: LaborSession[];
   settings: AppSettings;
@@ -67,6 +93,14 @@ interface ContractionContextValue {
   undoAvailable: boolean;
   undoLabel: string | null;
   lastSavedContraction: Contraction | null;
+  // Partner sync state
+  supabaseConfigured: boolean;
+  authUser: AuthUser | null;
+  authLoading: boolean;
+  partnerRoom: PartnerRoom | null;
+  roomMembers: PartnerMember[];
+  syncStatus: SyncStatus;
+  // Timer actions
   startContraction: (timestampOverride?: number) => void;
   stopContraction: (timestampOverride?: number) => StopResult | null;
   undoLastAction: () => void;
@@ -83,6 +117,12 @@ interface ContractionContextValue {
   updateSettings: (patch: Partial<AppSettings>) => void;
   refreshOverlayPermission: () => Promise<boolean>;
   toggleOverlay: () => Promise<'enabled' | 'disabled' | 'needs_permission' | 'unsupported'>;
+  // Partner sync actions
+  signInWithGoogle: () => Promise<void>;
+  signOut: () => Promise<void>;
+  createPartnerRoom: () => Promise<PartnerRoom>;
+  joinPartnerRoom: (code: string) => Promise<PartnerRoom>;
+  leavePartnerRoom: () => Promise<void>;
 }
 
 const ContractionContext = createContext<ContractionContextValue | null>(null);
@@ -95,12 +135,20 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [hydrated, setHydrated] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [activeContractionStart, setActiveContractionStart] = useState<number | null>(null);
+  const [activeStartedByName, setActiveStartedByName] = useState<string | null>(null);
   const [currentSession, setCurrentSession] = useState<LaborSession>(() => createNewSession(1));
   const [archivedSessions, setArchivedSessions] = useState<LaborSession[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false);
   const [undoAction, setUndoAction] = useState<UndoAction | null>(null);
   const [lastSavedContractionId, setLastSavedContractionId] = useState<string | null>(null);
+
+  const supabaseConfigured = isSupabaseConfigured();
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [partnerRoom, setPartnerRoom] = useState<PartnerRoom | null>(null);
+  const [roomMembers, setRoomMembers] = useState<PartnerMember[]>([]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('offline');
 
   const overlaySupported = isOverlaySupported();
   const palette = useMemo(
@@ -115,10 +163,14 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const activeRef = useRef<number | null>(activeContractionStart);
   const sessionRef = useRef<LaborSession>(currentSession);
   const settingsRef = useRef<AppSettings>(settings);
+  const roomRef = useRef<PartnerRoom | null>(partnerRoom);
+  const authUserRef = useRef<AuthUser | null>(authUser);
 
   activeRef.current = activeContractionStart;
   sessionRef.current = currentSession;
   settingsRef.current = settings;
+  roomRef.current = partnerRoom;
+  authUserRef.current = authUser;
 
   const triggerHaptic = useCallback((kind: 'start' | 'stop' | 'light') => {
     if (!settingsRef.current.hapticsEnabled) {
@@ -164,13 +216,42 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [getLastEndedAtMs, overlaySupported]
   );
 
+  const applyRoomSnapshot = useCallback(
+    (snapshot: RoomSnapshot) => {
+      const { room, members, contractions } = snapshot;
+      setPartnerRoom(room);
+      setRoomMembers(members);
+      setActiveContractionStart(room.activeContractionStart);
+      setActiveStartedByName(room.activeStartedByName);
+
+      const nextSession: LaborSession = {
+        ...sessionRef.current,
+        name: room.sessionName || sessionRef.current.name,
+        waterBrokeAt: room.waterBrokeAt,
+        contractions,
+      };
+      setCurrentSession(nextSession);
+
+      saveActiveContractionStart(room.activeContractionStart).catch(() => {});
+      saveCurrentSession(nextSession).catch(() => {});
+      syncOverlayState(
+        room.activeContractionStart !== null,
+        room.activeContractionStart,
+        nextSession
+      ).catch(() => {});
+    },
+    [syncOverlayState]
+  );
+
   const applyStart = useCallback(
     (timestampOverride?: number, withHaptic = true) => {
       if (activeRef.current !== null) {
         return;
       }
       const ts = timestampOverride ?? Date.now();
+      const startedBy = authUserRef.current?.displayName ?? null;
       setActiveContractionStart(ts);
+      setActiveStartedByName(startedBy);
       setNow(Date.now());
       setLastSavedContractionId(null);
       setUndoAction({
@@ -183,6 +264,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
       saveActiveContractionStart(ts).catch(() => {});
       syncOverlayState(true, ts, sessionRef.current).catch(() => {});
+
+      const room = roomRef.current;
+      if (room && authUserRef.current) {
+        syncStartContraction(room.id, ts, authUserRef.current.displayName).catch(() => {});
+      }
     },
     [syncOverlayState, triggerHaptic]
   );
@@ -199,6 +285,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         id: makeId('c'),
         startedAt,
         endedAt,
+        loggedByName: authUserRef.current?.displayName,
       };
       const nextSession: LaborSession = {
         ...sessionRef.current,
@@ -206,6 +293,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
 
       setActiveContractionStart(null);
+      setActiveStartedByName(null);
       setCurrentSession(nextSession);
       setNow(Date.now());
       setLastSavedContractionId(contraction.id);
@@ -223,6 +311,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       saveCurrentSession(nextSession).catch(() => {});
       syncOverlayState(false, null, nextSession).catch(() => {});
 
+      const room = roomRef.current;
+      if (room) {
+        syncStopContraction(room.id, contraction).catch(() => {});
+      }
+
       return {
         contraction,
         durationSec,
@@ -232,7 +325,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [syncOverlayState, triggerHaptic]
   );
 
-  // Hydrate persisted state on mount
+  // Hydrate local persisted state on mount
   useEffect(() => {
     let cancelled = false;
     loadPersistedState()
@@ -279,6 +372,108 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, [applyStart, applyStop, getLastEndedAtMs, overlaySupported]);
 
+  // Restore Supabase Auth session & auto-load linked partner room
+  useEffect(() => {
+    if (!supabaseConfigured || !hydrated) {
+      return;
+    }
+    let cancelled = false;
+    getCurrentAuthUser()
+      .then(async (user) => {
+        if (cancelled) return;
+        setAuthUser(user);
+        if (user) {
+          const existing = await findExistingUserRoom(user.id);
+          if (!cancelled && existing) {
+            applyRoomSnapshot(existing);
+          }
+        }
+      })
+      .catch(() => {});
+
+    const unsub = subscribeToAuthChanges(async (user) => {
+      if (cancelled) return;
+      setAuthUser(user);
+      if (!user) {
+        setPartnerRoom(null);
+        setRoomMembers([]);
+        setSyncStatus('offline');
+      } else {
+        const existing = await findExistingUserRoom(user.id);
+        if (!cancelled && existing) {
+          applyRoomSnapshot(existing);
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [applyRoomSnapshot, hydrated, supabaseConfigured]);
+
+  // Subscribe to real-time updates for the active partner room
+  useEffect(() => {
+    if (!partnerRoom?.id || !supabaseConfigured) {
+      setSyncStatus('offline');
+      return;
+    }
+    const unsub = subscribeToRoom(partnerRoom.id, {
+      onRoomUpdate: (room) => {
+        setPartnerRoom(room);
+        setActiveContractionStart(room.activeContractionStart);
+        setActiveStartedByName(room.activeStartedByName);
+        setCurrentSession((prev) => {
+          const next: LaborSession = {
+            ...prev,
+            name: room.sessionName || prev.name,
+            waterBrokeAt: room.waterBrokeAt,
+          };
+          saveCurrentSession(next).catch(() => {});
+          syncOverlayState(
+            room.activeContractionStart !== null,
+            room.activeContractionStart,
+            next
+          ).catch(() => {});
+          return next;
+        });
+        saveActiveContractionStart(room.activeContractionStart).catch(() => {});
+      },
+      onContractionUpsert: (contraction) => {
+        setCurrentSession((prev) => {
+          const exists = prev.contractions.some((c) => c.id === contraction.id);
+          const nextContractions = exists
+            ? prev.contractions.map((c) => (c.id === contraction.id ? contraction : c))
+            : [...prev.contractions, contraction];
+          const next: LaborSession = { ...prev, contractions: nextContractions };
+          saveCurrentSession(next).catch(() => {});
+          syncOverlayState(activeRef.current !== null, activeRef.current, next).catch(() => {});
+          return next;
+        });
+      },
+      onContractionDelete: (id) => {
+        setCurrentSession((prev) => {
+          const next: LaborSession = {
+            ...prev,
+            contractions: prev.contractions.filter((c) => c.id !== id),
+          };
+          saveCurrentSession(next).catch(() => {});
+          syncOverlayState(activeRef.current !== null, activeRef.current, next).catch(() => {});
+          return next;
+        });
+      },
+      onMembersChanged: (members) => {
+        setRoomMembers(members);
+      },
+      onStatusChange: (status) => {
+        setSyncStatus(status);
+      },
+    });
+    return () => {
+      unsub();
+    };
+  }, [partnerRoom?.id, supabaseConfigured, syncOverlayState]);
+
   // Listen to native floating overlay toggle events
   useEffect(() => {
     if (!overlaySupported) {
@@ -315,7 +510,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => clearInterval(timer);
   }, [activeContractionStart]);
 
-  // Immediately refresh clock & overlay permission when returning from background/lock
+  // Immediately refresh clock, overlay permission & room snapshot on foreground resume
   useEffect(() => {
     const handleAppState = (state: AppStateStatus) => {
       if (state === 'active') {
@@ -335,11 +530,20 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
             })
             .catch(() => {});
         }
+        if (roomRef.current?.id && supabaseConfigured) {
+          fetchRoomSnapshot(roomRef.current.id)
+            .then((snap) => {
+              if (snap) {
+                applyRoomSnapshot(snap);
+              }
+            })
+            .catch(() => {});
+        }
       }
     };
     const sub = AppState.addEventListener('change', handleAppState);
     return () => sub.remove();
-  }, [applyStart, applyStop, overlaySupported, refreshOverlayPermission]);
+  }, [applyRoomSnapshot, applyStart, applyStop, overlaySupported, refreshOverlayPermission, supabaseConfigured]);
 
   const startContraction = useCallback(
     (timestampOverride?: number) => {
@@ -360,24 +564,35 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
     triggerHaptic('light');
+    const room = roomRef.current;
+
     if (undoAction.type === 'start') {
       setActiveContractionStart(null);
+      setActiveStartedByName(null);
       saveActiveContractionStart(null).catch(() => {});
       syncOverlayState(false, null, sessionRef.current).catch(() => {});
+      if (room) {
+        syncClearActiveContraction(room.id).catch(() => {});
+      }
     } else if (undoAction.type === 'stop' && undoAction.contraction) {
+      const targetId = undoAction.contraction.id;
       const nextSession: LaborSession = {
         ...sessionRef.current,
-        contractions: sessionRef.current.contractions.filter(
-          (c) => c.id !== undoAction.contraction?.id
-        ),
+        contractions: sessionRef.current.contractions.filter((c) => c.id !== targetId),
       };
       const restoreStart = undoAction.previousActiveStart ?? undoAction.contraction.startedAt;
+      const startedBy = authUserRef.current?.displayName ?? null;
       setCurrentSession(nextSession);
       setActiveContractionStart(restoreStart);
+      setActiveStartedByName(startedBy);
       setLastSavedContractionId(null);
       saveCurrentSession(nextSession).catch(() => {});
       saveActiveContractionStart(restoreStart).catch(() => {});
       syncOverlayState(true, restoreStart, nextSession).catch(() => {});
+      if (room) {
+        syncDeleteContraction(room.id, targetId).catch(() => {});
+        syncStartContraction(room.id, restoreStart, startedBy ?? 'Partner').catch(() => {});
+      }
     } else if (undoAction.type === 'delete' && undoAction.contraction) {
       const restored = undoAction.contraction;
       const nextSession: LaborSession = {
@@ -386,11 +601,10 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
       setCurrentSession(nextSession);
       saveCurrentSession(nextSession).catch(() => {});
-      syncOverlayState(
-        activeRef.current !== null,
-        activeRef.current,
-        nextSession
-      ).catch(() => {});
+      syncOverlayState(activeRef.current !== null, activeRef.current, nextSession).catch(() => {});
+      if (room) {
+        syncUpsertContraction(room.id, restored).catch(() => {});
+      }
     }
     setUndoAction(null);
   }, [syncOverlayState, triggerHaptic, undoAction]);
@@ -404,6 +618,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       id: string,
       patch: Partial<Pick<Contraction, 'startedAt' | 'endedAt' | 'intensity' | 'note'>>
     ) => {
+      let updatedItem: Contraction | null = null;
       const nextSession: LaborSession = {
         ...sessionRef.current,
         contractions: sessionRef.current.contractions.map((c) => {
@@ -412,12 +627,18 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
           }
           const startedAt = patch.startedAt ?? c.startedAt;
           const endedAt = Math.max(startedAt, patch.endedAt ?? c.endedAt);
-          return { ...c, ...patch, startedAt, endedAt };
+          updatedItem = { ...c, ...patch, startedAt, endedAt };
+          return updatedItem;
         }),
       };
       setCurrentSession(nextSession);
       saveCurrentSession(nextSession).catch(() => {});
       syncOverlayState(activeRef.current !== null, activeRef.current, nextSession).catch(() => {});
+
+      const room = roomRef.current;
+      if (room && updatedItem) {
+        syncUpsertContraction(room.id, updatedItem).catch(() => {});
+      }
     },
     [syncOverlayState]
   );
@@ -453,6 +674,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
       saveCurrentSession(nextSession).catch(() => {});
       syncOverlayState(activeRef.current !== null, activeRef.current, nextSession).catch(() => {});
+
+      const room = roomRef.current;
+      if (room) {
+        syncDeleteContraction(room.id, id).catch(() => {});
+      }
     },
     [lastSavedContractionId, syncOverlayState]
   );
@@ -464,6 +690,10 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
     setCurrentSession(nextSession);
     saveCurrentSession(nextSession).catch(() => {});
+    const room = roomRef.current;
+    if (room) {
+      syncWaterBroke(room.id, timestamp).catch(() => {});
+    }
   }, []);
 
   const startNewSession = useCallback(() => {
@@ -475,6 +705,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const nextSession = createNewSession(nextArchived.length + 1);
 
     setActiveContractionStart(null);
+    setActiveStartedByName(null);
     setLastSavedContractionId(null);
     setUndoAction(null);
     setArchivedSessions(nextArchived);
@@ -484,6 +715,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     saveArchivedSessions(nextArchived).catch(() => {});
     saveCurrentSession(nextSession).catch(() => {});
     syncOverlayState(false, null, nextSession).catch(() => {});
+
+    const room = roomRef.current;
+    if (room) {
+      syncResetRoomSession(room.id, nextSession.name).catch(() => {});
+    }
   }, [archivedSessions, syncOverlayState]);
 
   const deleteArchivedSession = useCallback(
@@ -538,6 +774,83 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return 'unsupported';
   }, [getLastEndedAtMs, overlaySupported, updateSettings]);
 
+  // Partner sync actions
+  const signInWithGoogle = useCallback(async () => {
+    setAuthLoading(true);
+    try {
+      const user = await signInWithGoogleRemote();
+      setAuthUser(user);
+      const existing = await findExistingUserRoom(user.id);
+      if (existing) {
+        applyRoomSnapshot(existing);
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [applyRoomSnapshot]);
+
+  const signOut = useCallback(async () => {
+    setAuthLoading(true);
+    try {
+      await signOutGoogleRemote();
+      setAuthUser(null);
+      setPartnerRoom(null);
+      setRoomMembers([]);
+      setSyncStatus('offline');
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const createPartnerRoom = useCallback(async (): Promise<PartnerRoom> => {
+    const user = authUserRef.current;
+    if (!user) {
+      throw new Error('Please sign in with Google first.');
+    }
+    setAuthLoading(true);
+    try {
+      const snap = await createPartnerRoomRemote(user, {
+        activeContractionStart: activeRef.current,
+        waterBrokeAt: sessionRef.current.waterBrokeAt ?? null,
+        sessionName: sessionRef.current.name,
+        contractions: sessionRef.current.contractions,
+      });
+      applyRoomSnapshot(snap);
+      return snap.room;
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [applyRoomSnapshot]);
+
+  const joinPartnerRoom = useCallback(
+    async (code: string): Promise<PartnerRoom> => {
+      const user = authUserRef.current;
+      if (!user) {
+        throw new Error('Please sign in with Google first.');
+      }
+      setAuthLoading(true);
+      try {
+        const snap = await joinPartnerRoomRemote(user, code);
+        applyRoomSnapshot(snap);
+        return snap.room;
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [applyRoomSnapshot]
+  );
+
+  const leavePartnerRoom = useCallback(async () => {
+    const room = roomRef.current;
+    const user = authUserRef.current;
+    if (room && user) {
+      await leavePartnerRoomRemote(room.id, user.id).catch(() => {});
+    }
+    setPartnerRoom(null);
+    setRoomMembers([]);
+    setSyncStatus('offline');
+  }, []);
+
   const lastSavedContraction = useMemo(() => {
     if (!lastSavedContractionId) {
       return null;
@@ -567,6 +880,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       hydrated,
       now,
       activeContractionStart,
+      activeStartedByName,
       currentSession,
       archivedSessions,
       settings,
@@ -577,6 +891,12 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       undoAvailable: undoAction !== null,
       undoLabel,
       lastSavedContraction,
+      supabaseConfigured,
+      authUser,
+      authLoading,
+      partnerRoom,
+      roomMembers,
+      syncStatus,
       startContraction,
       stopContraction,
       undoLastAction,
@@ -590,28 +910,45 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       updateSettings,
       refreshOverlayPermission,
       toggleOverlay,
+      signInWithGoogle,
+      signOut,
+      createPartnerRoom,
+      joinPartnerRoom,
+      leavePartnerRoom,
     }),
     [
       activeContractionStart,
+      activeStartedByName,
       archivedSessions,
+      authLoading,
+      authUser,
+      createPartnerRoom,
       currentSession,
       deleteArchivedSession,
       deleteContraction,
       dismissUndo,
       hydrated,
+      joinPartnerRoom,
       lastSavedContraction,
+      leavePartnerRoom,
       now,
       overlayPermissionGranted,
       overlaySupported,
       palette,
-      styleSpec,
+      partnerRoom,
       refreshOverlayPermission,
+      roomMembers,
       setLastContractionIntensity,
       setWaterBrokeAt,
       settings,
+      signInWithGoogle,
+      signOut,
       startContraction,
       startNewSession,
       stopContraction,
+      styleSpec,
+      supabaseConfigured,
+      syncStatus,
       toggleOverlay,
       undoAction,
       undoLabel,

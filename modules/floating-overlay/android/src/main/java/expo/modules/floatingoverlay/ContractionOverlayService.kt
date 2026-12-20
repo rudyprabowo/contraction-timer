@@ -23,6 +23,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -54,7 +55,8 @@ class ContractionOverlayService : Service() {
     const val PREF_PENDING_TS = "pendingTs"
 
     private const val DISMISS_SIZE_DP = 56
-    private const val DISMISS_BOTTOM_MARGIN_DP = 48
+    private const val DISMISS_CONTAINER_DP = 84
+    private const val DISMISS_BOTTOM_MARGIN_DP = 34
     private const val DISMISS_HIT_RADIUS_DP = 54
   }
 
@@ -64,7 +66,8 @@ class ContractionOverlayService : Service() {
   private var dotView: View? = null
   private var statusLabel: TextView? = null
   private var timerText: TextView? = null
-  private var dismissTarget: TextView? = null
+  private var dismissContainer: FrameLayout? = null
+  private var dismissCircle: TextView? = null
   private var wasOverDismiss = false
 
   private var isActive = false
@@ -188,7 +191,7 @@ class ContractionOverlayService : Service() {
   }
 
   private fun getDismissTargetCenter(): Pair<Float, Float> {
-    val target = dismissTarget
+    val target = dismissCircle
     if (target != null && target.width > 0 && target.height > 0) {
       val loc = IntArray(2)
       target.getLocationOnScreen(loc)
@@ -200,7 +203,7 @@ class ContractionOverlayService : Service() {
     val dm = resources.displayMetrics
     return Pair(
       dm.widthPixels / 2f,
-      dm.heightPixels - dp(DISMISS_BOTTOM_MARGIN_DP).toFloat() - dp(DISMISS_SIZE_DP / 2).toFloat()
+      dm.heightPixels - dp(DISMISS_BOTTOM_MARGIN_DP).toFloat() - dp(DISMISS_CONTAINER_DP / 2).toFloat()
     )
   }
 
@@ -383,14 +386,14 @@ class ContractionOverlayService : Service() {
   }
 
   private fun showDismissTarget() {
-    if (dismissTarget != null || !canDrawOverlay()) return
+    if (dismissContainer != null || !canDrawOverlay()) return
     val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     } else {
       @Suppress("DEPRECATION")
       WindowManager.LayoutParams.TYPE_PHONE
     }
-    val target = TextView(this).apply {
+    val circle = TextView(this).apply {
       text = "×"
       textSize = 24f
       setTextColor(Color.parseColor("#F4EFE8"))
@@ -400,10 +403,18 @@ class ContractionOverlayService : Service() {
         setColor(Color.parseColor("#D9221F1D"))
         setStroke(dp(2), Color.parseColor("#D96E6E"))
       }
+      val size = dp(DISMISS_SIZE_DP)
+      layoutParams = FrameLayout.LayoutParams(size, size, Gravity.CENTER)
+    }
+    // Larger padded container prevents the 1.22x magnetic scale animation from clipping at window bounds.
+    val wrapper = FrameLayout(this).apply {
+      clipChildren = false
+      clipToPadding = false
+      addView(circle)
     }
     val params = WindowManager.LayoutParams(
-      dp(DISMISS_SIZE_DP),
-      dp(DISMISS_SIZE_DP),
+      dp(DISMISS_CONTAINER_DP),
+      dp(DISMISS_CONTAINER_DP),
       layoutType,
       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -413,14 +424,15 @@ class ContractionOverlayService : Service() {
       y = dp(DISMISS_BOTTOM_MARGIN_DP)
     }
     try {
-      windowManager?.addView(target, params)
-      dismissTarget = target
+      windowManager?.addView(wrapper, params)
+      dismissContainer = wrapper
+      dismissCircle = circle
     } catch (_: Exception) {
     }
   }
 
   private fun updateDismissTargetAppearance(over: Boolean) {
-    val target = dismissTarget ?: return
+    val target = dismissCircle ?: return
     val scale = if (over) 1.22f else 1.0f
     target.animate().scaleX(scale).scaleY(scale).setDuration(120L).start()
     (target.background as? GradientDrawable)?.apply {
@@ -430,14 +442,15 @@ class ContractionOverlayService : Service() {
   }
 
   private fun removeDismissTarget() {
-    dismissTarget?.let {
-      it.animate().cancel()
+    dismissCircle?.animate()?.cancel()
+    dismissContainer?.let {
       try {
         windowManager?.removeView(it)
       } catch (_: Exception) {
       }
     }
-    dismissTarget = null
+    dismissCircle = null
+    dismissContainer = null
   }
 
   private fun formatElapsed(ms: Long): String {

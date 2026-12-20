@@ -6,7 +6,36 @@ export interface Contraction {
   endedAt: number;
   intensity?: Intensity;
   note?: string;
+  loggedByName?: string;
 }
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+export interface PartnerMember {
+  roomId: string;
+  userId: string;
+  displayName: string;
+  email: string;
+  role: 'owner' | 'partner';
+  joinedAt: string;
+}
+
+export interface PartnerRoom {
+  id: string;
+  inviteCode: string;
+  createdBy: string;
+  activeContractionStart: number | null;
+  activeStartedByName: string | null;
+  waterBrokeAt: number | null;
+  sessionName: string;
+  updatedAt: string;
+}
+
+export type SyncStatus = 'offline' | 'connecting' | 'synced' | 'error';
 
 export interface LaborSession {
   id: string;
