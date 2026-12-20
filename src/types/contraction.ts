@@ -13,6 +13,7 @@ export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
+  isAnonymous?: boolean;
 }
 
 export interface PartnerMember {
@@ -70,6 +71,7 @@ export type VisualStyle = 'sanctuary' | 'journal' | 'precision';
 export interface AppSettings {
   themeMode: ThemeMode;
   visualStyle: VisualStyle;
+  displayName: string;
   patternRule: PatternRule;
   keepAwake: boolean;
   hapticsEnabled: boolean;
@@ -132,6 +134,7 @@ export const DEFAULT_CARE_CONTACT: CareContact = {
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'dark',
   visualStyle: 'sanctuary',
+  displayName: 'Parent',
   patternRule: PATTERN_PRESETS['5-1-1'],
   keepAwake: true,
   hapticsEnabled: true,

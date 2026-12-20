@@ -61,6 +61,7 @@ function mapUser(user: User | null): AuthUser | null {
     return null;
   }
   const meta = user.user_metadata ?? {};
+  const isAnonymous = Boolean(user.is_anonymous || !user.email);
   const displayName =
     (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
     (typeof meta.name === 'string' && meta.name.trim()) ||
@@ -69,6 +70,7 @@ function mapUser(user: User | null): AuthUser | null {
     id: user.id,
     email: user.email ?? '',
     displayName,
+    isAnonymous,
   };
 }
 
@@ -157,6 +159,43 @@ export function subscribeToAuthChanges(
     callback(mapUser(session?.user ?? null));
   });
   return () => data.subscription.unsubscribe();
+}
+
+export async function ensurePartnerSession(displayName: string): Promise<AuthUser> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase is not configured in this build yet.');
+  }
+  const safeName = displayName.trim() || 'Partner';
+
+  const { data: existing } = await client.auth.getUser();
+  if (existing.user) {
+    const current = mapUser(existing.user);
+    if (current && current.displayName !== safeName) {
+      await client.auth.updateUser({ data: { full_name: safeName } }).catch(() => {});
+      return { ...current, displayName: safeName };
+    }
+    if (current) {
+      return current;
+    }
+  }
+
+  const { data, error } = await client.auth.signInAnonymously({
+    options: {
+      data: { full_name: safeName },
+    },
+  });
+  if (error || !data.user) {
+    throw new Error(
+      error?.message ||
+        'Could not start anonymous partner sync. Make sure Anonymous Sign-Ins are enabled in Supabase.'
+    );
+  }
+  const mapped = mapUser(data.user);
+  if (!mapped) {
+    throw new Error('Anonymous session created without user profile.');
+  }
+  return { ...mapped, displayName: safeName };
 }
 
 export async function signInWithGoogle(): Promise<AuthUser> {
@@ -386,6 +425,42 @@ export async function leavePartnerRoom(roomId: string, userId: string): Promise<
     return;
   }
   await client.from('room_members').delete().eq('room_id', roomId).eq('user_id', userId);
+}
+
+export async function removePartnerMember(roomId: string, targetUserId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase is not configured.');
+  }
+  const { error } = await client
+    .from('room_members')
+    .delete()
+    .eq('room_id', roomId)
+    .eq('user_id', targetUserId);
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function regeneratePartnerRoomCode(roomId: string): Promise<PartnerRoom> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase is not configured.');
+  }
+  let lastError: string | null = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const newCode = generateInviteCode(6);
+    const { data, error } = await client.rpc('regenerate_room_code', {
+      p_room_id: roomId,
+      p_new_code: newCode,
+    });
+    if (!error && data) {
+      const row = Array.isArray(data) ? (data[0] as RoomRow) : (data as RoomRow);
+      return mapRoom(row);
+    }
+    lastError = error?.message ?? 'Could not generate a new invite code.';
+  }
+  throw new Error(lastError ?? 'Could not generate a new invite code.');
 }
 
 export interface RoomSubscriptionHandlers {

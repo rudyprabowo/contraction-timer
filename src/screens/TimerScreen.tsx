@@ -164,16 +164,16 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
     outputRange: [0.26, 0.12],
   });
 
-  // Whisper-quiet top status line
+  // Whisper-quiet top status line — explicitly states what is currently being recorded
   const statusLine = isActive
     ? activeStartedByName
-      ? `Active · started by ${activeStartedByName}`
+      ? `Recording contraction · by ${activeStartedByName}`
       : sincePrevStartSec !== null
-      ? `Contraction active · ${formatIntervalShort(sincePrevStartSec)} since last`
-      : 'Contraction active · breathe slowly'
+      ? `Recording contraction · ${formatIntervalShort(sincePrevStartSec)} since last`
+      : 'Recording contraction'
     : latestContraction
-    ? `Resting · ${formatTimer(elapsedSec)}`
-    : 'Ready when a wave begins';
+    ? `Relaxing · ${formatTimer(elapsedSec)}`
+    : 'Ready to record contraction';
 
   const patternCueColor =
     pattern.status === 'reached'
@@ -337,11 +337,11 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
               {
                 color: accent,
                 fontFamily: styleSpec.displayFont,
-                letterSpacing: styleSpec.heroShape === 'pad' ? 2.4 : 2.0,
+                letterSpacing: styleSpec.heroShape === 'pad' ? 1.8 : 1.4,
               },
             ]}
           >
-            {isActive ? 'STOP' : 'START'}
+            {isActive ? 'STOP CONTRACTION' : 'START CONTRACTION'}
           </Text>
 
           <Text
@@ -369,10 +369,10 @@ export const TimerScreen: React.FC<TimerScreenProps> = ({ onOpenSummary }) => {
             ]}
           >
             {isActive
-              ? 'Tap when the wave eases'
+              ? 'Tap when wave ends · starts relax timer'
               : latestContraction
-              ? 'Rest · Tap when next begins'
-              : 'Tap when contraction starts'}
+              ? 'Recording relax · tap for next wave'
+              : 'Tap when wave begins'}
           </Text>
         </Pressable>
       </View>

@@ -37,6 +37,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
     partnerRoom,
     roomMembers,
     syncStatus,
+    partnerNotice,
+    clearPartnerNotice,
     updateSettings,
     toggleOverlay,
     signInWithGoogle,
@@ -44,6 +46,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
     createPartnerRoom,
     joinPartnerRoom,
     leavePartnerRoom,
+    removePartnerMember,
+    regeneratePartnerRoomCode,
   } = useContractions();
 
   const [inviteInput, setInviteInput] = useState('');
@@ -127,13 +131,62 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
   const handleLeaveRoom = () => {
     Alert.alert(
       'Leave shared room?',
-      'Your device will stop syncing live with your partner. Existing local contractions remain on your phone.',
+      'Your phone will stop syncing live with your partner. Your local log stays on this phone.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Leave', style: 'destructive', onPress: () => leavePartnerRoom() },
       ]
     );
   };
+
+  const handleRemovePartner = (targetUserId: string, name: string) => {
+    Alert.alert(
+      `Remove ${name}?`,
+      `${name}'s phone will stop syncing live immediately. Their local copy will stay on their phone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await removePartnerMember(targetUserId);
+              setPartnerFeedback(`Removed ${name}.`);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Could not remove partner.';
+              Alert.alert('Partner Sync', msg);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRegenerateCode = () => {
+    Alert.alert(
+      'Generate a new share code?',
+      'The old code will stop working immediately. Already connected partners stay linked.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'New code',
+          onPress: async () => {
+            try {
+              const updated = await regeneratePartnerRoomCode();
+              setPartnerFeedback(`New code ready: ${formatInviteCode(updated.inviteCode)}`);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Could not rotate code.';
+              Alert.alert('Partner Sync', msg);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const isRoomOwner = Boolean(
+    partnerRoom && authUser && partnerRoom.createdBy === authUser.id
+  );
 
   const selectPreset = (id: PatternRuleId) => {
     if (id === 'custom') {
@@ -282,156 +335,214 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenOverlayMod
           ) : null}
         </View>
 
+        {partnerNotice ? (
+          <View style={[styles.noticeBanner, { backgroundColor: palette.warningSurface }]}>
+            <Text style={[styles.itemHelper, { color: palette.textPrimary, flex: 1 }]}>
+              {partnerNotice}
+            </Text>
+            <Pressable onPress={clearPartnerNotice} hitSlop={8}>
+              <Text style={[styles.textLink, { color: palette.warning }]}>Dismiss</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {!supabaseConfigured ? (
           <View style={[styles.partnerBox, { backgroundColor: palette.surface }]}>
             <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
-              Partner sync uses Supabase (free tier) with Google Sign-In. Run{' '}
-              <Text style={{ fontWeight: '700' }}>supabase/schema.sql</Text> and add{' '}
-              <Text style={{ fontWeight: '700' }}>EXPO_PUBLIC_SUPABASE_URL</Text> and{' '}
+              Link two phones instantly with a 6-character code (no email required). Run{' '}
+              <Text style={{ fontWeight: '700' }}>supabase/schema.sql</Text>, enable{' '}
+              <Text style={{ fontWeight: '700' }}>Anonymous Sign-Ins</Text> in Supabase, and add{' '}
+              <Text style={{ fontWeight: '700' }}>EXPO_PUBLIC_SUPABASE_URL</Text> &{' '}
               <Text style={{ fontWeight: '700' }}>EXPO_PUBLIC_SUPABASE_ANON_KEY</Text> as GitHub Secrets before rebuilding.
             </Text>
           </View>
-        ) : !authUser ? (
-          <View style={styles.partnerStack}>
-            <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
-              Sign in with Google so both partners see live contractions and can start, stop, or edit from either phone.
-            </Text>
-            <Pressable
-              style={[styles.googleBtn, { backgroundColor: palette.surface, borderColor: palette.hairline }]}
-              onPress={handleGoogleSignIn}
-              disabled={authLoading}
-              accessibilityRole="button"
-            >
-              {authLoading ? (
-                <ActivityIndicator size="small" color={palette.textPrimary} />
-              ) : (
-                <>
-                  <Ionicons name="logo-google" size={18} color={palette.textPrimary} />
-                  <Text style={[styles.googleBtnText, { color: palette.textPrimary }]}>
-                    Continue with Google
-                  </Text>
-                </>
-              )}
-            </Pressable>
-          </View>
-        ) : !partnerRoom ? (
-          <View style={styles.partnerStack}>
-            <View style={styles.signedInRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.itemLabel, { color: palette.textPrimary }]}>
-                  {authUser.displayName}
-                </Text>
-                {authUser.email ? (
-                  <Text style={[styles.itemHelper, { color: palette.textMuted }]}>
-                    {authUser.email}
-                  </Text>
-                ) : null}
-              </View>
-              <Pressable onPress={signOut} hitSlop={10}>
-                <Text style={[styles.textLink, { color: palette.textSecondary }]}>Sign out</Text>
-              </Pressable>
-            </View>
-
-            <Pressable
-              style={[styles.primaryPillBtn, { backgroundColor: palette.restAccent }]}
-              onPress={handleCreateRoom}
-              disabled={authLoading}
-              accessibilityRole="button"
-            >
-              {authLoading ? (
-                <ActivityIndicator size="small" color={palette.onAccent} />
-              ) : (
-                <Text style={[styles.primaryPillText, { color: palette.onAccent }]}>
-                  Create partner invite code
-                </Text>
-              )}
-            </Pressable>
-
-            <View style={styles.joinRow}>
-              <TextInput
-                style={[
-                  styles.codeInput,
-                  { backgroundColor: palette.surface, color: palette.textPrimary },
-                ]}
-                value={formatInviteCode(inviteInput)}
-                onChangeText={(raw) => setInviteInput(normalizeInviteCode(raw))}
-                placeholder="ABC-123"
-                placeholderTextColor={palette.textMuted}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                maxLength={7}
-              />
-              <Pressable
-                style={[
-                  styles.joinBtn,
-                  {
-                    backgroundColor: isValidInviteCode(inviteInput)
-                      ? palette.activeSurface
-                      : palette.surface,
-                  },
-                ]}
-                onPress={handleJoinRoom}
-                disabled={authLoading}
-                accessibilityRole="button"
-              >
-                <Text
-                  style={[
-                    styles.joinBtnText,
-                    {
-                      color: isValidInviteCode(inviteInput)
-                        ? palette.activeAccent
-                        : palette.textMuted,
-                    },
-                  ]}
-                >
-                  Join
-                </Text>
-              </Pressable>
-            </View>
-          </View>
         ) : (
           <View style={styles.partnerStack}>
-            <View style={[styles.codeDisplayCard, { backgroundColor: palette.surface }]}>
-              <View style={{ gap: 2 }}>
-                <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                  Partner invite code
-                </Text>
-                <Text style={[styles.codeDisplayText, { color: palette.textPrimary }]}>
-                  {formatInviteCode(partnerRoom.inviteCode)}
-                </Text>
-              </View>
-              <View style={styles.codeActions}>
-                <Pressable onPress={handleCopyCode} hitSlop={8} accessibilityLabel="Copy invite code">
-                  <Ionicons name="copy-outline" size={20} color={palette.restAccent} />
-                </Pressable>
-                <Pressable onPress={handleShareCode} hitSlop={8} accessibilityLabel="Share invite code">
-                  <Ionicons name="share-outline" size={20} color={palette.textPrimary} />
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={{ gap: 6 }}>
+            {/* Display name (used instead of email) */}
+            <View style={styles.fieldGroup}>
               <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                Connected ({roomMembers.length})
+                Your display name (shown to partner)
               </Text>
-              {roomMembers.map((member) => (
-                <View key={member.userId} style={styles.memberRow}>
-                  <Ionicons name="person-circle-outline" size={18} color={palette.restAccent} />
-                  <Text style={[styles.itemLabel, { color: palette.textPrimary, flex: 1 }]}>
-                    {member.displayName}
-                    {member.userId === authUser.id ? ' (you)' : ''}
-                  </Text>
-                </View>
-              ))}
+              <TextInput
+                style={[styles.input, { backgroundColor: palette.surface, color: palette.textPrimary }]}
+                value={settings.displayName}
+                onChangeText={(displayName) => updateSettings({ displayName })}
+                placeholder="e.g., Mom, Dad, Partner"
+                placeholderTextColor={palette.textMuted}
+                maxLength={24}
+              />
             </View>
 
-            <View style={styles.partnerFooter}>
-              <Pressable onPress={handleLeaveRoom} hitSlop={8}>
-                <Text style={[styles.textLink, { color: palette.danger }]}>Leave shared room</Text>
-              </Pressable>
-              <Pressable onPress={signOut} hitSlop={8}>
-                <Text style={[styles.textLink, { color: palette.textSecondary }]}>Sign out</Text>
-              </Pressable>
+            {!partnerRoom ? (
+              <>
+                <Text style={[styles.itemHelper, { color: palette.textSecondary }]}>
+                  No email needed — create a code on one phone and enter it on the other to sync live contractions.
+                </Text>
+
+                <Pressable
+                  style={[styles.primaryPillBtn, { backgroundColor: palette.restAccent }]}
+                  onPress={handleCreateRoom}
+                  disabled={authLoading}
+                  accessibilityRole="button"
+                >
+                  {authLoading ? (
+                    <ActivityIndicator size="small" color={palette.onAccent} />
+                  ) : (
+                    <Text style={[styles.primaryPillText, { color: palette.onAccent }]}>
+                      Create share code
+                    </Text>
+                  )}
+                </Pressable>
+
+                <View style={styles.joinRow}>
+                  <TextInput
+                    style={[
+                      styles.codeInput,
+                      { backgroundColor: palette.surface, color: palette.textPrimary },
+                    ]}
+                    value={formatInviteCode(inviteInput)}
+                    onChangeText={(raw) => setInviteInput(normalizeInviteCode(raw))}
+                    placeholder="ABC-123"
+                    placeholderTextColor={palette.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={7}
+                  />
+                  <Pressable
+                    style={[
+                      styles.joinBtn,
+                      {
+                        backgroundColor: isValidInviteCode(inviteInput)
+                          ? palette.activeSurface
+                          : palette.surface,
+                      },
+                    ]}
+                    onPress={handleJoinRoom}
+                    disabled={authLoading}
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.joinBtnText,
+                        {
+                          color: isValidInviteCode(inviteInput)
+                            ? palette.activeAccent
+                            : palette.textMuted,
+                        },
+                      ]}
+                    >
+                      Join
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                <View style={[styles.codeDisplayCard, { backgroundColor: palette.surface }]}>
+                  <View style={{ gap: 2 }}>
+                    <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                      Share code
+                    </Text>
+                    <Text style={[styles.codeDisplayText, { color: palette.textPrimary }]}>
+                      {formatInviteCode(partnerRoom.inviteCode)}
+                    </Text>
+                  </View>
+                  <View style={styles.codeBtnRow}>
+                    <Pressable
+                      onPress={handleCopyCode}
+                      style={[styles.smallPillBtn, { backgroundColor: palette.restSurface }]}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="copy-outline" size={14} color={palette.restAccent} />
+                      <Text style={[styles.smallPillText, { color: palette.restAccent }]}>Copy</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleShareCode}
+                      style={[styles.smallPillBtn, { backgroundColor: palette.elevated }]}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="share-outline" size={14} color={palette.textPrimary} />
+                      <Text style={[styles.smallPillText, { color: palette.textPrimary }]}>Share</Text>
+                    </Pressable>
+                    {isRoomOwner ? (
+                      <Pressable
+                        onPress={handleRegenerateCode}
+                        style={[styles.smallPillBtn, { backgroundColor: palette.elevated }]}
+                        accessibilityRole="button"
+                      >
+                        <Ionicons name="refresh-outline" size={14} color={palette.textSecondary} />
+                        <Text style={[styles.smallPillText, { color: palette.textSecondary }]}>
+                          New code
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+
+                <View style={{ gap: 8 }}>
+                  <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                    Connected ({roomMembers.length})
+                  </Text>
+                  {roomMembers.map((member) => {
+                    const isSelf = authUser?.id === member.userId;
+                    return (
+                      <View key={member.userId} style={styles.memberRow}>
+                        <Ionicons name="person-circle-outline" size={18} color={palette.restAccent} />
+                        <Text style={[styles.itemLabel, { color: palette.textPrimary, flex: 1 }]}>
+                          {member.displayName}
+                          {isSelf ? ' (you)' : ''}
+                          {member.role === 'owner' ? ' · owner' : ''}
+                        </Text>
+                        {isRoomOwner && !isSelf ? (
+                          <Pressable
+                            onPress={() => handleRemovePartner(member.userId, member.displayName)}
+                            style={[styles.smallPillBtn, { backgroundColor: palette.dangerSurface }]}
+                            accessibilityRole="button"
+                          >
+                            <Ionicons name="close-circle-outline" size={14} color={palette.danger} />
+                            <Text style={[styles.smallPillText, { color: palette.danger }]}>
+                              Remove
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.partnerFooter}>
+                  <Pressable onPress={handleLeaveRoom} hitSlop={8}>
+                    <Text style={[styles.textLink, { color: palette.danger }]}>Leave room</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+
+            {/* Optional Google Sign-In for account backup */}
+            <View style={[styles.googleOptionalRow, { borderTopColor: palette.hairline }]}>
+              {authUser && !authUser.isAnonymous && authUser.email ? (
+                <View style={styles.signedInRow}>
+                  <Ionicons name="logo-google" size={15} color={palette.textSecondary} />
+                  <Text style={[styles.itemHelper, { color: palette.textSecondary, flex: 1 }]}>
+                    Backed up as {authUser.email}
+                  </Text>
+                  <Pressable onPress={signOut} hitSlop={8}>
+                    <Text style={[styles.textLink, { color: palette.textSecondary }]}>Sign out</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  style={[styles.googleBtn, { backgroundColor: palette.surface, borderColor: palette.hairline }]}
+                  onPress={handleGoogleSignIn}
+                  disabled={authLoading}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="logo-google" size={16} color={palette.textSecondary} />
+                  <Text style={[styles.googleBtnText, { color: palette.textSecondary }]}>
+                    Sign in with Google (optional backup)
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
         )}
@@ -843,30 +954,54 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
   },
   codeDisplayText: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '700',
-    letterSpacing: 2.2,
+    letterSpacing: 2.4,
     fontVariant: ['tabular-nums'],
   },
-  codeActions: {
+  codeBtnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  smallPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 18,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  smallPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  googleOptionalRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+    marginTop: 2,
   },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    minHeight: 34,
   },
   partnerFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 4,
+    justifyContent: 'flex-start',
+    paddingTop: 2,
   },
 });

@@ -66,6 +66,7 @@ class ContractionOverlayService : Service() {
   private var dotView: View? = null
   private var statusLabel: TextView? = null
   private var timerText: TextView? = null
+  private var actionBtn: TextView? = null
   private var dismissContainer: FrameLayout? = null
   private var dismissCircle: TextView? = null
   private var wasOverDismiss = false
@@ -252,12 +253,11 @@ class ContractionOverlayService : Service() {
 
     val textCol = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(0, 0, dp(12), 0)
+      setPadding(0, 0, dp(10), 0)
     }
 
     val status = TextView(this).apply {
       textSize = 9.5f
-      setTextColor(Color.parseColor("#A8A095"))
       typeface = Typeface.DEFAULT_BOLD
       isAllCaps = true
       letterSpacing = 0.08f
@@ -271,6 +271,20 @@ class ContractionOverlayService : Service() {
 
     textCol.addView(status)
     textCol.addView(timer)
+
+    val toggleActionBtn = TextView(this).apply {
+      textSize = 12f
+      typeface = Typeface.DEFAULT_BOLD
+      gravity = Gravity.CENTER
+      setPadding(dp(12), dp(6), dp(12), dp(6))
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+      ).apply {
+        marginEnd = dp(6)
+      }
+      setOnClickListener { handleUserToggle() }
+    }
 
     val openBtn = TextView(this).apply {
       text = "↗"
@@ -288,6 +302,7 @@ class ContractionOverlayService : Service() {
 
     container.addView(dot)
     container.addView(textCol)
+    container.addView(toggleActionBtn)
     container.addView(openBtn)
 
     var initialX = 0
@@ -377,6 +392,7 @@ class ContractionOverlayService : Service() {
     dotView = dot
     statusLabel = status
     timerText = timer
+    actionBtn = toggleActionBtn
 
     try {
       windowManager?.addView(container, params)
@@ -479,11 +495,28 @@ class ContractionOverlayService : Service() {
     }
 
     if (isActive) {
-      statusLabel?.text = "Timing · Stop"
+      statusLabel?.text = "Contraction"
+      statusLabel?.setTextColor(Color.parseColor("#E07E62"))
       timerText?.text = if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"
+      actionBtn?.text = "Stop"
+      actionBtn?.setTextColor(Color.parseColor("#121110"))
+      actionBtn?.background = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(999).toFloat()
+        setColor(Color.parseColor("#E07E62"))
+      }
     } else {
-      statusLabel?.text = "Rest · Start"
-      timerText?.text = if (lastEndedAtMs > 0L) formatElapsed(now - lastEndedAtMs) else "Ready"
+      val hasRest = lastEndedAtMs > 0L
+      statusLabel?.text = if (hasRest) "Relaxing" else "Ready"
+      statusLabel?.setTextColor(Color.parseColor("#82AD9F"))
+      timerText?.text = if (hasRest) formatElapsed(now - lastEndedAtMs) else "00:00"
+      actionBtn?.text = "Start"
+      actionBtn?.setTextColor(Color.parseColor("#121110"))
+      actionBtn?.background = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(999).toFloat()
+        setColor(Color.parseColor("#82AD9F"))
+      }
     }
   }
 
@@ -533,12 +566,12 @@ class ContractionOverlayService : Service() {
     )
 
     val title = if (isActive) {
-      "Contraction active · ${if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"}"
+      "Recording contraction · ${if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"}"
     } else {
-      if (lastEndedAtMs > 0L) "Resting · ${formatElapsed(now - lastEndedAtMs)}" else "Ready to time"
+      if (lastEndedAtMs > 0L) "Relaxing · ${formatElapsed(now - lastEndedAtMs)}" else "Ready to record contraction"
     }
-    val body = if (isActive) "Tap Stop when the wave eases." else "Tap Start when the next contraction begins."
-    val actionTitle = if (isActive) "Stop" else "Start"
+    val body = if (isActive) "Tap Stop Contraction when wave ends (starts relax timer)." else "Tap Start Contraction when the next wave begins."
+    val actionTitle = if (isActive) "Stop Contraction" else "Start Contraction"
 
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(android.R.drawable.ic_menu_recent_history)

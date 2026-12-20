@@ -1,5 +1,8 @@
--- ContractionTimer: Supabase Schema for Google Auth & Real-Time Partner Sync
+-- ContractionTimer: Supabase Schema for Code-Only Real-Time Partner Sync
 -- Run this entire script once in your Supabase project's SQL Editor.
+-- For instant zero-email linking, enable:
+--   Authentication -> Providers -> Anonymous Sign-Ins
+-- (Google OAuth is optional and only needed if you want account backup.)
 
 create extension if not exists "pgcrypto";
 
@@ -104,9 +107,16 @@ create policy "Room creators can add themselves"
   );
 
 drop policy if exists "Members can leave rooms" on public.room_members;
-create policy "Members can leave rooms"
+drop policy if exists "Members can leave or owner can remove" on public.room_members;
+create policy "Members can leave or owner can remove"
   on public.room_members for delete
-  using (user_id = auth.uid());
+  using (
+    user_id = auth.uid()
+    or exists (
+      select 1 from public.partner_rooms
+      where id = room_id and created_by = auth.uid()
+    )
+  );
 
 -- shared_contractions policies
 drop policy if exists "Members can view room contractions" on public.shared_contractions;
@@ -176,6 +186,46 @@ end;
 $$;
 
 grant execute on function public.join_room_by_code(text, text, text) to authenticated;
+
+-- 6b. Owner-only RPC to rotate the 6-character invite code (invalidates old code)
+create or replace function public.regenerate_room_code(
+  p_room_id uuid,
+  p_new_code text
+)
+returns public.partner_rooms
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_room public.partner_rooms;
+  v_clean text;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+
+  v_clean := upper(regexp_replace(coalesce(p_new_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  if length(v_clean) <> 6 then
+    raise exception 'Invite code must be 6 characters';
+  end if;
+
+  update public.partner_rooms
+  set invite_code = v_clean,
+      updated_at = now()
+  where id = p_room_id
+    and created_by = auth.uid()
+  returning * into v_room;
+
+  if not found then
+    raise exception 'Only the room owner can generate a new invite code';
+  end if;
+
+  return v_room;
+end;
+$$;
+
+grant execute on function public.regenerate_room_code(uuid, text) to authenticated;
 
 -- 7. Enable Realtime replication
 do $$

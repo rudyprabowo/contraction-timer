@@ -44,11 +44,14 @@ import { getStyleSpec, VisualStyleSpec } from '../theme/designSystem';
 import { isSupabaseConfigured } from '../services/supabase';
 import {
   createPartnerRoom as createPartnerRoomRemote,
+  ensurePartnerSession,
   fetchRoomSnapshot,
   findExistingUserRoom,
   getCurrentAuthUser,
   joinPartnerRoom as joinPartnerRoomRemote,
   leavePartnerRoom as leavePartnerRoomRemote,
+  regeneratePartnerRoomCode as regeneratePartnerRoomCodeRemote,
+  removePartnerMember as removePartnerMemberRemote,
   RoomSnapshot,
   signInWithGoogle as signInWithGoogleRemote,
   signOutGoogle as signOutGoogleRemote,
@@ -100,6 +103,8 @@ interface ContractionContextValue {
   partnerRoom: PartnerRoom | null;
   roomMembers: PartnerMember[];
   syncStatus: SyncStatus;
+  partnerNotice: string | null;
+  clearPartnerNotice: () => void;
   // Timer actions
   startContraction: (timestampOverride?: number) => void;
   stopContraction: (timestampOverride?: number) => StopResult | null;
@@ -123,6 +128,8 @@ interface ContractionContextValue {
   createPartnerRoom: () => Promise<PartnerRoom>;
   joinPartnerRoom: (code: string) => Promise<PartnerRoom>;
   leavePartnerRoom: () => Promise<void>;
+  removePartnerMember: (targetUserId: string) => Promise<void>;
+  regeneratePartnerRoomCode: () => Promise<PartnerRoom>;
 }
 
 const ContractionContext = createContext<ContractionContextValue | null>(null);
@@ -149,6 +156,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [partnerRoom, setPartnerRoom] = useState<PartnerRoom | null>(null);
   const [roomMembers, setRoomMembers] = useState<PartnerMember[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('offline');
+  const [partnerNotice, setPartnerNotice] = useState<string | null>(null);
 
   const overlaySupported = isOverlaySupported();
   const palette = useMemo(
@@ -463,6 +471,16 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         });
       },
       onMembersChanged: (members) => {
+        const currentUserId = authUserRef.current?.id;
+        if (currentUserId && !members.some((m) => m.userId === currentUserId)) {
+          // Owner removed this device from the shared room; stop syncing immediately & keep local copy.
+          setPartnerRoom(null);
+          setRoomMembers([]);
+          setSyncStatus('offline');
+          setActiveStartedByName(null);
+          setPartnerNotice('Disconnected from the shared room. Your local log was kept on this phone.');
+          return;
+        }
         setRoomMembers(members);
       },
       onStatusChange: (status) => {
@@ -803,12 +821,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const createPartnerRoom = useCallback(async (): Promise<PartnerRoom> => {
-    const user = authUserRef.current;
-    if (!user) {
-      throw new Error('Please sign in with Google first.');
-    }
     setAuthLoading(true);
+    setPartnerNotice(null);
     try {
+      const user = await ensurePartnerSession(settingsRef.current.displayName);
+      setAuthUser(user);
       const snap = await createPartnerRoomRemote(user, {
         activeContractionStart: activeRef.current,
         waterBrokeAt: sessionRef.current.waterBrokeAt ?? null,
@@ -824,12 +841,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const joinPartnerRoom = useCallback(
     async (code: string): Promise<PartnerRoom> => {
-      const user = authUserRef.current;
-      if (!user) {
-        throw new Error('Please sign in with Google first.');
-      }
       setAuthLoading(true);
+      setPartnerNotice(null);
       try {
+        const user = await ensurePartnerSession(settingsRef.current.displayName);
+        setAuthUser(user);
         const snap = await joinPartnerRoomRemote(user, code);
         applyRoomSnapshot(snap);
         return snap.room;
@@ -849,6 +865,40 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setPartnerRoom(null);
     setRoomMembers([]);
     setSyncStatus('offline');
+    setPartnerNotice('Left the shared room. Your local log was kept on this phone.');
+  }, []);
+
+  const removePartnerMember = useCallback(async (targetUserId: string) => {
+    const room = roomRef.current;
+    if (!room) {
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      await removePartnerMemberRemote(room.id, targetUserId);
+      setRoomMembers((prev) => prev.filter((m) => m.userId !== targetUserId));
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const regeneratePartnerRoomCode = useCallback(async (): Promise<PartnerRoom> => {
+    const room = roomRef.current;
+    if (!room) {
+      throw new Error('No active shared room.');
+    }
+    setAuthLoading(true);
+    try {
+      const updated = await regeneratePartnerRoomCodeRemote(room.id);
+      setPartnerRoom(updated);
+      return updated;
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const clearPartnerNotice = useCallback(() => {
+    setPartnerNotice(null);
   }, []);
 
   const lastSavedContraction = useMemo(() => {
@@ -897,6 +947,8 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       partnerRoom,
       roomMembers,
       syncStatus,
+      partnerNotice,
+      clearPartnerNotice,
       startContraction,
       stopContraction,
       undoLastAction,
@@ -915,6 +967,8 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       createPartnerRoom,
       joinPartnerRoom,
       leavePartnerRoom,
+      removePartnerMember,
+      regeneratePartnerRoomCode,
     }),
     [
       activeContractionStart,
@@ -922,6 +976,7 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       archivedSessions,
       authLoading,
       authUser,
+      clearPartnerNotice,
       createPartnerRoom,
       currentSession,
       deleteArchivedSession,
@@ -935,8 +990,11 @@ export const ContractionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       overlayPermissionGranted,
       overlaySupported,
       palette,
+      partnerNotice,
       partnerRoom,
       refreshOverlayPermission,
+      regeneratePartnerRoomCode,
+      removePartnerMember,
       roomMembers,
       setLastContractionIntensity,
       setWaterBrokeAt,

@@ -419,8 +419,16 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
                       {session.contractions.length} contractions · {formatDateTime(session.createdAt)}
                     </Text>
                   </View>
-                  <Pressable onPress={() => handleShareArchived(session)} hitSlop={10}>
-                    <Ionicons name="share-outline" size={18} color={palette.restAccent} />
+                  <Pressable
+                    onPress={() => handleShareArchived(session)}
+                    hitSlop={8}
+                    style={[styles.inlineActionBtn, { backgroundColor: palette.restSurface }]}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="share-outline" size={14} color={palette.restAccent} />
+                    <Text style={[styles.inlineActionText, { color: palette.restAccent }]}>
+                      Share
+                    </Text>
                   </Pressable>
                   <Pressable
                     onPress={() =>
@@ -433,9 +441,14 @@ export const SummaryScreen: React.FC<SummaryScreenProps> = ({ onOpenCallModal })
                         },
                       ])
                     }
-                    hitSlop={10}
+                    hitSlop={8}
+                    style={[styles.inlineActionBtn, { backgroundColor: palette.dangerSurface }]}
+                    accessibilityRole="button"
                   >
-                    <Ionicons name="trash-outline" size={18} color={palette.danger} />
+                    <Ionicons name="trash-outline" size={14} color={palette.danger} />
+                    <Text style={[styles.inlineActionText, { color: palette.danger }]}>
+                      Delete
+                    </Text>
                   </Pressable>
                 </View>
               ))
@@ -661,7 +674,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingVertical: 12,
-    gap: 16,
+    gap: 8,
+  },
+  inlineActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  inlineActionText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   disclaimerBlock: {
     borderTopWidth: StyleSheet.hairlineWidth,

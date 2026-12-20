@@ -208,7 +208,8 @@ export const EditContractionModal: React.FC<EditContractionModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Delete contraction"
             >
-              <Ionicons name="trash-outline" size={20} color={palette.danger} />
+              <Ionicons name="trash-outline" size={17} color={palette.danger} />
+              <Text style={[styles.deleteBtnText, { color: palette.danger }]}>Delete</Text>
             </Pressable>
             <Pressable
               style={[styles.saveBtn, { backgroundColor: palette.restAccent }]}
@@ -314,11 +315,18 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   deleteBtn: {
-    width: 52,
+    minWidth: 104,
     minHeight: 52,
     borderRadius: 999,
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  deleteBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   saveBtn: {
     flex: 1,

@@ -89,6 +89,10 @@ export async function loadPersistedState(): Promise<PersistedState> {
       loadedSettings.visualStyle === 'sanctuary'
         ? loadedSettings.visualStyle
         : DEFAULT_SETTINGS.visualStyle,
+    displayName:
+      typeof loadedSettings.displayName === 'string' && loadedSettings.displayName.trim().length > 0
+        ? loadedSettings.displayName.trim()
+        : DEFAULT_SETTINGS.displayName,
     patternRule: loadedSettings.patternRule?.intervalMinutes
       ? loadedSettings.patternRule
       : PATTERN_PRESETS['5-1-1'],

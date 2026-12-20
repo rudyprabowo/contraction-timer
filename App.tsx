@@ -97,10 +97,13 @@ const AppShell: React.FC = () => {
           {partnerRoom ? (
             <Pressable
               onPress={() => setActiveTab('settings')}
-              hitSlop={8}
+              hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Partner sync status"
-              style={[styles.syncIndicator, { backgroundColor: palette.surface }]}
+              style={({ pressed }) => [
+                styles.headerActionBtn,
+                { backgroundColor: palette.surface, opacity: pressed ? 0.72 : 1 },
+              ]}
             >
               <View
                 style={[
@@ -116,41 +119,57 @@ const AppShell: React.FC = () => {
                 ]}
               />
               <Ionicons name="people-outline" size={14} color={palette.textSecondary} />
+              <Text style={[styles.headerActionLabel, { color: palette.textSecondary }]}>
+                Sync
+              </Text>
             </Pressable>
           ) : null}
 
           <Pressable
             onPress={handleOverlayToggle}
-            hitSlop={8}
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Toggle floating overlay bubble"
             style={({ pressed }) => [
-              styles.iconAction,
-              bubbleActive && { backgroundColor: palette.restSurface },
-              { opacity: pressed ? 0.65 : 1 },
+              styles.headerActionBtn,
+              {
+                backgroundColor: bubbleActive ? palette.restSurface : palette.surface,
+                opacity: pressed ? 0.65 : 1,
+              },
             ]}
           >
             <Ionicons
               name={bubbleActive ? 'layers' : 'layers-outline'}
-              size={19}
+              size={15}
               color={bubbleActive ? palette.restAccent : palette.textSecondary}
             />
+            <Text
+              style={[
+                styles.headerActionLabel,
+                { color: bubbleActive ? palette.restAccent : palette.textSecondary },
+              ]}
+            >
+              {bubbleActive ? 'Bubble On' : 'Bubble'}
+            </Text>
           </Pressable>
 
           <Pressable
             onPress={() => setCallModalVisible(true)}
-            hitSlop={8}
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Call care provider or emergency"
             style={({ pressed }) => [
-              styles.iconAction,
+              styles.headerActionBtn,
               {
                 backgroundColor: palette.activeSurface,
                 opacity: pressed ? 0.72 : 1,
               },
             ]}
           >
-            <Ionicons name="call-outline" size={18} color={palette.activeAccent} />
+            <Ionicons name="call-outline" size={14} color={palette.activeAccent} />
+            <Text style={[styles.headerActionLabel, { color: palette.activeAccent }]}>
+              Call
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -313,22 +332,20 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
-  iconAction: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  syncIndicator: {
+  headerActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    height: 30,
+    paddingHorizontal: 10,
+    minHeight: 34,
     borderRadius: 999,
+  },
+  headerActionLabel: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   syncDot: {
     width: 6,

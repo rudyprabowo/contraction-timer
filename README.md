@@ -46,22 +46,21 @@ This project includes a GitHub Actions workflow at `.github/workflows/build-andr
 6. Unzip the download on your computer or Android phone, transfer `app-release.apk` to your phone, tap it, and allow *"Install unknown apps"* when prompted.
 7. Inside the app, tap **Bubble** in the top bar (or enable **Floating Overlay Bubble** in **Settings**) and grant *"Display over other apps"*.
 
-## Enable Google Sign-In & Real-Time Partner Sync (Supabase)
+## Enable Instant Code-Only Partner Sync (Supabase — No Email Required)
 
-1. Create a free project at [supabase.com](https://supabase.com).
+1. Create a free project at [supabase.com](https://supabase.com) (or via **Vercel → Storage → Supabase**).
 2. Open **SQL Editor** in Supabase, paste the contents of [supabase/schema.sql](supabase/schema.sql), and click **Run**.
-   - This creates `partner_rooms`, `room_members`, and `shared_contractions` with Row-Level Security, the `join_room_by_code` RPC, and Realtime enabled.
-3. Enable Google OAuth in Supabase:
+   - Creates `partner_rooms`, `room_members`, and `shared_contractions` with Row-Level Security, `join_room_by_code` & `regenerate_room_code` RPCs, and Realtime enabled.
+3. Enable **Anonymous Sign-Ins** so partners can link immediately with zero email or login:
+   - Go to **Authentication → Providers → Anonymous Sign-Ins** and toggle it **On**.
+4. *(Optional)* Enable Google OAuth if you want account backup:
    - Go to **Authentication → Providers → Google** and add your Google Cloud OAuth Client ID & Secret.
-   - Go to **Authentication → URL Configuration → Redirect URLs** and add:
-     ```
-     contractiontimer://auth-callback
-     ```
-4. Add your Supabase keys as GitHub repository secrets (**Settings → Secrets and variables → Actions → New repository secret**):
+   - Go to **Authentication → URL Configuration → Redirect URLs** and add `contractiontimer://auth-callback`.
+5. Add your Supabase keys as GitHub repository secrets (**Settings → Secrets and variables → Actions → New repository secret**):
    - `EXPO_PUBLIC_SUPABASE_URL` — your Supabase Project URL
    - `EXPO_PUBLIC_SUPABASE_ANON_KEY` — your Supabase `anon` / public key
-5. Push (or click **Run workflow** in the Actions tab) to rebuild `app-release.apk`.
-6. On both phones: open **Settings → Partner sync → Continue with Google**. One partner taps **Create partner invite code** (e.g., `AB3-K9P`), and the other enters that code and taps **Join**. Both phones now stay in real-time sync — either partner can start, stop, edit, or delete contractions!
+6. Push (or click **Run workflow** in the Actions tab) to rebuild `app-release.apk`.
+7. On both phones: open **Settings → Partner sync**, enter a short display name (e.g., `Mom` / `Partner`), tap **Create share code** on one phone, and enter that 6-character code on the other and tap **Join**. The room owner can **Remove** a partner or generate a **New code** anytime (removed phones stop syncing immediately while keeping their local copy).
 
 ## Enabling the Android Floating Overlay Bubble (Manual / Local)
 
