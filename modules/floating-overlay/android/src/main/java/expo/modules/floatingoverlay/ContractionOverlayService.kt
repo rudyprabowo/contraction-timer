@@ -1,0 +1,486 @@
+package expo.modules.floatingoverlay
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import kotlin.math.abs
+
+class ContractionOverlayService : Service() {
+
+  companion object {
+    const val CHANNEL_ID = "contraction_timer_channel"
+    const val NOTIFICATION_ID = 4101
+
+    const val ACTION_START = "expo.modules.floatingoverlay.ACTION_START"
+    const val ACTION_UPDATE = "expo.modules.floatingoverlay.ACTION_UPDATE"
+    const val ACTION_TOGGLE_FROM_NOTIFICATION = "expo.modules.floatingoverlay.ACTION_TOGGLE_NOTIFICATION"
+    const val ACTION_STOP_SERVICE = "expo.modules.floatingoverlay.ACTION_STOP_SERVICE"
+
+    const val BROADCAST_TOGGLE = "expo.modules.floatingoverlay.BROADCAST_TOGGLE"
+    const val BROADCAST_DISMISSED = "expo.modules.floatingoverlay.BROADCAST_DISMISSED"
+
+    const val EXTRA_IS_ACTIVE = "isActive"
+    const val EXTRA_STARTED_AT_MS = "startedAtMs"
+    const val EXTRA_LAST_ENDED_AT_MS = "lastEndedAtMs"
+    const val EXTRA_TOGGLE_ACTION = "toggleAction"
+    const val EXTRA_TIMESTAMP_MS = "timestampMs"
+
+    const val PREFS_NAME = "contraction_overlay_prefs"
+    const val PREF_PENDING_ACTION = "pendingAction"
+    const val PREF_PENDING_TS = "pendingTs"
+  }
+
+  private var windowManager: WindowManager? = null
+  private var pillView: LinearLayout? = null
+  private var pillParams: WindowManager.LayoutParams? = null
+  private var dotView: View? = null
+  private var statusLabel: TextView? = null
+  private var timerText: TextView? = null
+  private var dismissTarget: TextView? = null
+
+  private var isActive = false
+  private var startedAtMs = 0L
+  private var lastEndedAtMs = 0L
+
+  private val handler = Handler(Looper.getMainLooper())
+  private val tickRunnable = object : Runnable {
+    override fun run() {
+      updatePillUI()
+      updateNotification()
+      handler.postDelayed(this, 1000L)
+    }
+  }
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    createNotificationChannel()
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    when (intent?.action) {
+      ACTION_STOP_SERVICE -> {
+        sendBroadcast(Intent(BROADCAST_DISMISSED).setPackage(packageName))
+        stopSelf()
+        return START_NOT_STICKY
+      }
+      ACTION_TOGGLE_FROM_NOTIFICATION -> {
+        handleUserToggle()
+      }
+      ACTION_START, ACTION_UPDATE, null -> {
+        if (intent != null && intent.hasExtra(EXTRA_IS_ACTIVE)) {
+          isActive = intent.getBooleanExtra(EXTRA_IS_ACTIVE, false)
+          startedAtMs = intent.getLongExtra(EXTRA_STARTED_AT_MS, 0L)
+          lastEndedAtMs = intent.getLongExtra(EXTRA_LAST_ENDED_AT_MS, 0L)
+        }
+      }
+    }
+
+    val notification = buildNotification()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    } else {
+      startForeground(NOTIFICATION_ID, notification)
+    }
+
+    ensureOverlayAttached()
+    updatePillUI()
+
+    handler.removeCallbacks(tickRunnable)
+    handler.post(tickRunnable)
+
+    return START_STICKY
+  }
+
+  override fun onDestroy() {
+    handler.removeCallbacks(tickRunnable)
+    removeDismissTarget()
+    pillView?.let {
+      try {
+        windowManager?.removeView(it)
+      } catch (_: Exception) {
+      }
+    }
+    pillView = null
+    super.onDestroy()
+  }
+
+  private fun dp(value: Int): Int {
+    return TypedValue.applyDimension(
+      TypedValue.COMPLEX_UNIT_DIP,
+      value.toFloat(),
+      resources.displayMetrics
+    ).toInt()
+  }
+
+  private fun canDrawOverlay(): Boolean {
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+  }
+
+  private fun handleUserToggle() {
+    val now = System.currentTimeMillis()
+    val toggleAction: String
+    if (isActive) {
+      isActive = false
+      startedAtMs = 0L
+      lastEndedAtMs = now
+      toggleAction = "stop"
+    } else {
+      isActive = true
+      startedAtMs = now
+      toggleAction = "start"
+    }
+
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putString(PREF_PENDING_ACTION, toggleAction)
+      .putLong(PREF_PENDING_TS, now)
+      .apply()
+
+    val broadcast = Intent(BROADCAST_TOGGLE).apply {
+      setPackage(packageName)
+      putExtra(EXTRA_TOGGLE_ACTION, toggleAction)
+      putExtra(EXTRA_TIMESTAMP_MS, now)
+    }
+    sendBroadcast(broadcast)
+
+    updatePillUI()
+    updateNotification()
+  }
+
+  private fun openMainApp() {
+    val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+    if (launchIntent != null) {
+      startActivity(launchIntent)
+    }
+  }
+
+  private fun ensureOverlayAttached() {
+    if (pillView != null || !canDrawOverlay()) return
+
+    val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    } else {
+      @Suppress("DEPRECATION")
+      WindowManager.LayoutParams.TYPE_PHONE
+    }
+
+    val params = WindowManager.LayoutParams(
+      WindowManager.LayoutParams.WRAP_CONTENT,
+      WindowManager.LayoutParams.WRAP_CONTENT,
+      layoutType,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+      PixelFormat.TRANSLUCENT
+    ).apply {
+      gravity = Gravity.TOP or Gravity.START
+      x = dp(16)
+      y = dp(180)
+    }
+
+    val container = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(12), dp(8), dp(8), dp(8))
+      elevation = dp(6).toFloat()
+    }
+
+    val dot = View(this).apply {
+      val size = dp(10)
+      layoutParams = LinearLayout.LayoutParams(size, size).apply {
+        marginEnd = dp(8)
+      }
+    }
+
+    val textCol = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(0, 0, dp(10), 0)
+    }
+
+    val status = TextView(this).apply {
+      textSize = 10f
+      setTextColor(Color.parseColor("#B8B0A6"))
+      typeface = Typeface.DEFAULT_BOLD
+      isAllCaps = true
+    }
+
+    val timer = TextView(this).apply {
+      textSize = 16f
+      setTextColor(Color.parseColor("#F5F2EE"))
+      typeface = Typeface.create("monospace", Typeface.BOLD)
+    }
+
+    textCol.addView(status)
+    textCol.addView(timer)
+
+    val openBtn = TextView(this).apply {
+      text = "↗"
+      textSize = 15f
+      setTextColor(Color.parseColor("#F5F2EE"))
+      gravity = Gravity.CENTER
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.parseColor("#35FFFFFF"))
+      }
+      val size = dp(30)
+      layoutParams = LinearLayout.LayoutParams(size, size)
+      setOnClickListener { openMainApp() }
+    }
+
+    container.addView(dot)
+    container.addView(textCol)
+    container.addView(openBtn)
+
+    var initialX = 0
+    var initialY = 0
+    var initialTouchX = 0f
+    var initialTouchY = 0f
+    var isDragging = false
+
+    val dragTouchListener = View.OnTouchListener { _, event ->
+      when (event.action) {
+        MotionEvent.ACTION_DOWN -> {
+          initialX = params.x
+          initialY = params.y
+          initialTouchX = event.rawX
+          initialTouchY = event.rawY
+          isDragging = false
+          true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val dx = (event.rawX - initialTouchX).toInt()
+          val dy = (event.rawY - initialTouchY).toInt()
+          if (abs(dx) > dp(6) || abs(dy) > dp(6)) {
+            if (!isDragging) {
+              isDragging = true
+              showDismissTarget()
+            }
+            params.x = initialX + dx
+            params.y = initialY + dy
+            try {
+              windowManager?.updateViewLayout(container, params)
+            } catch (_: Exception) {
+            }
+            highlightDismissIfOver(event.rawY)
+          }
+          true
+        }
+        MotionEvent.ACTION_UP -> {
+          if (isDragging) {
+            val screenHeight = resources.displayMetrics.heightPixels
+            removeDismissTarget()
+            if (event.rawY > screenHeight - dp(120)) {
+              sendBroadcast(Intent(BROADCAST_DISMISSED).setPackage(packageName))
+              stopSelf()
+            }
+          } else {
+            handleUserToggle()
+          }
+          true
+        }
+        else -> false
+      }
+    }
+
+    container.setOnTouchListener(dragTouchListener)
+    textCol.setOnTouchListener(dragTouchListener)
+
+    pillView = container
+    pillParams = params
+    dotView = dot
+    statusLabel = status
+    timerText = timer
+
+    try {
+      windowManager?.addView(container, params)
+    } catch (_: Exception) {
+      pillView = null
+    }
+  }
+
+  private fun showDismissTarget() {
+    if (dismissTarget != null || !canDrawOverlay()) return
+    val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    } else {
+      @Suppress("DEPRECATION")
+      WindowManager.LayoutParams.TYPE_PHONE
+    }
+    val target = TextView(this).apply {
+      text = "×"
+      textSize = 24f
+      setTextColor(Color.WHITE)
+      gravity = Gravity.CENTER
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.parseColor("#CC292623"))
+        setStroke(dp(2), Color.parseColor("#D96B6B"))
+      }
+    }
+    val params = WindowManager.LayoutParams(
+      dp(56),
+      dp(56),
+      layoutType,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+      PixelFormat.TRANSLUCENT
+    ).apply {
+      gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+      y = dp(40)
+    }
+    try {
+      windowManager?.addView(target, params)
+      dismissTarget = target
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun highlightDismissIfOver(rawY: Float) {
+    val screenHeight = resources.displayMetrics.heightPixels
+    val over = rawY > screenHeight - dp(120)
+    (dismissTarget?.background as? GradientDrawable)?.setColor(
+      if (over) Color.parseColor("#E6D96B6B") else Color.parseColor("#CC292623")
+    )
+  }
+
+  private fun removeDismissTarget() {
+    dismissTarget?.let {
+      try {
+        windowManager?.removeView(it)
+      } catch (_: Exception) {
+      }
+    }
+    dismissTarget = null
+  }
+
+  private fun formatElapsed(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format("%02d:%02d", mins, secs)
+  }
+
+  private fun updatePillUI() {
+    val container = pillView ?: return
+    val now = System.currentTimeMillis()
+    val bgColor = if (isActive) "#F23A231E" else "#F21C2A26"
+    val borderColor = if (isActive) "#E07A5F" else "#7FA99B"
+
+    container.background = GradientDrawable().apply {
+      shape = GradientDrawable.RECTANGLE
+      cornerRadius = dp(999).toFloat()
+      setColor(Color.parseColor(bgColor))
+      setStroke(dp(2), Color.parseColor(borderColor))
+    }
+
+    dotView?.background = GradientDrawable().apply {
+      shape = GradientDrawable.OVAL
+      setColor(Color.parseColor(borderColor))
+    }
+
+    if (isActive) {
+      statusLabel?.text = "Timing · Tap Stop"
+      timerText?.text = if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"
+    } else {
+      statusLabel?.text = "Rest · Tap Start"
+      timerText?.text = if (lastEndedAtMs > 0L) formatElapsed(now - lastEndedAtMs) else "Ready"
+    }
+  }
+
+  private fun createNotificationChannel() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val channel = NotificationChannel(
+        CHANNEL_ID,
+        "Contraction Timer",
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        description = "Shows your live contraction timer and quick start/stop controls"
+        setShowBadge(false)
+      }
+      val nm = getSystemService(NotificationManager::class.java)
+      nm?.createNotificationChannel(channel)
+    }
+  }
+
+  private fun buildNotification(): Notification {
+    val now = System.currentTimeMillis()
+    val openIntent = packageManager.getLaunchIntentForPackage(packageName)
+    val openPending = PendingIntent.getActivity(
+      this,
+      0,
+      openIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val toggleIntent = Intent(this, ContractionOverlayService::class.java).apply {
+      action = ACTION_TOGGLE_FROM_NOTIFICATION
+    }
+    val togglePending = PendingIntent.getService(
+      this,
+      1,
+      toggleIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val stopServiceIntent = Intent(this, ContractionOverlayService::class.java).apply {
+      action = ACTION_STOP_SERVICE
+    }
+    val stopPending = PendingIntent.getService(
+      this,
+      2,
+      stopServiceIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val title = if (isActive) {
+      "Contraction active · ${if (startedAtMs > 0L) formatElapsed(now - startedAtMs) else "00:00"}"
+    } else {
+      val restText = if (lastEndedAtMs > 0L) "Resting · ${formatElapsed(now - lastEndedAtMs)}" else "Ready to time"
+      restText
+    }
+    val body = if (isActive) "Tap Stop when the contraction ends." else "Tap Start when the next contraction begins."
+    val actionTitle = if (isActive) "Stop" else "Start"
+
+    return NotificationCompat.Builder(this, CHANNEL_ID)
+      .setSmallIcon(android.R.drawable.ic_menu_recent_history)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setContentIntent(openPending)
+      .setOngoing(true)
+      .setSilent(true)
+      .setOnlyAlertOnce(true)
+      .addAction(0, actionTitle, togglePending)
+      .addAction(0, "Hide Bubble", stopPending)
+      .build()
+  }
+
+  private fun updateNotification() {
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    nm.notify(NOTIFICATION_ID, buildNotification())
+  }
+}
